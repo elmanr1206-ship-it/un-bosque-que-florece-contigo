@@ -1,0 +1,5 @@
+site/node_modules/
+site/dist/
+repos/
+referencias/
+.DS_Store

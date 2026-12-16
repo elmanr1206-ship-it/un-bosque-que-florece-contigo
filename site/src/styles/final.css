@@ -1,0 +1,251 @@
+.final-screen {
+  z-index: 65;
+  overflow-y: auto;
+  background:
+    radial-gradient(circle at 50% 20%, rgba(245, 184, 46, 0.06) 0%, transparent 42%),
+    radial-gradient(circle at 50% 100%, rgba(22, 41, 74, 0.4) 0%, transparent 55%),
+    var(--ink);
+  opacity: 0;
+  transition: opacity 1.2s var(--ease-soft);
+}
+
+.final-screen.is-visible {
+  opacity: 1;
+}
+
+.final-card {
+  position: relative;
+  width: min(560px, 100%);
+  padding: clamp(30px, 4.6vw, 54px);
+  border-top: 2px solid var(--sunflower);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, transparent 24%),
+    var(--cream);
+  color: var(--ink);
+  text-align: center;
+  box-shadow:
+    0 40px 120px rgba(0, 0, 0, 0.55),
+    0 2px 0 rgba(255, 255, 255, 0.4) inset;
+}
+
+.final-card__kicker {
+  color: rgba(13, 21, 38, 0.5);
+  letter-spacing: 0.24em;
+}
+
+.final-card__title {
+  margin: 14px 0 8px;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: clamp(32px, 4vw, 46px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.final-card__qr {
+  width: min(292px, 68vw);
+  margin: 24px auto 18px;
+}
+
+.final-card__qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.final-card__caption {
+  margin: 0 auto;
+  max-width: 34ch;
+  color: rgba(13, 21, 38, 0.7);
+  font-family: var(--font-serif);
+  font-size: clamp(17px, 1.7vw, 20px);
+  font-style: italic;
+  line-height: 1.35;
+}
+
+.final-card__url {
+  margin: 14px 0 0;
+  color: rgba(13, 21, 38, 0.45);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+}
+
+.final-card__sign {
+  margin: 22px 0 0;
+  color: rgba(13, 21, 38, 0.55);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.final-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(13, 21, 38, 0.12);
+}
+
+.final-card .btn--ghost {
+  border-color: rgba(13, 21, 38, 0.18);
+  color: rgba(13, 21, 38, 0.72);
+  font-size: 9px;
+}
+
+.final-card .btn--ghost:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.final-foot {
+  margin: 26px 0 0;
+  color: rgba(140, 150, 172, 0.5);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* QR generado en SVG */
+.qr-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  shape-rendering: geometricPrecision;
+}
+
+.qr-svg__module {
+  fill: var(--navy);
+}
+
+.qr-svg__frame {
+  fill: none;
+  stroke: rgba(13, 21, 38, 0.12);
+  stroke-width: 1;
+}
+
+.qr-svg__emblem-bg {
+  fill: var(--cream);
+}
+
+.qr-svg__emblem-petal {
+  fill: var(--sunflower);
+}
+
+.qr-svg__emblem-center {
+  fill: var(--navy);
+}
+
+.final-card__qr {
+  position: relative;
+}
+
+.qr-emblem {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 23%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--cream);
+  box-shadow: 0 0 0 7px var(--cream);
+  transform: translate(-50%, -50%);
+}
+
+.qr-emblem svg {
+  display: block;
+  width: 82%;
+  height: 82%;
+}
+
+.qr-error {
+  margin: 0;
+  padding: 28px 18px;
+  border: 1px dashed rgba(13, 21, 38, 0.25);
+  color: rgba(13, 21, 38, 0.7);
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .final-card {
+    padding: 26px 22px 24px;
+  }
+
+  .final-card__title {
+    font-size: clamp(28px, 8vw, 38px);
+  }
+
+  .final-card__qr {
+    width: min(248px, 62vw);
+    margin-top: 20px;
+  }
+
+  .final-card__caption {
+    font-size: 16px;
+  }
+
+  .final-card__actions {
+    gap: 6px;
+  }
+
+  .final-card .btn--ghost {
+    padding: 9px 13px;
+    font-size: 8px;
+  }
+}
+
+/* En teléfonos bajos, que la tarjeta final quepa completa sin scroll. */
+@media (max-width: 760px) and (max-height: 740px) {
+  .final-screen {
+    padding-top: calc(14px + var(--safe-top));
+    padding-bottom: calc(14px + var(--safe-bottom));
+  }
+
+  .final-card {
+    padding: 20px 20px 18px;
+  }
+
+  .final-card__title {
+    margin-top: 10px;
+    font-size: clamp(26px, 7.4vw, 32px);
+  }
+
+  .final-card__qr {
+    width: min(206px, 56vw);
+    margin: 14px auto 12px;
+  }
+
+  .final-card__caption {
+    font-size: 14.5px;
+  }
+
+  .final-card__url {
+    margin-top: 10px;
+  }
+
+  .final-card__sign {
+    margin-top: 14px;
+  }
+
+  .final-card__actions {
+    margin-top: 18px;
+    padding-top: 14px;
+  }
+
+  .final-foot {
+    display: none;
+  }
+}

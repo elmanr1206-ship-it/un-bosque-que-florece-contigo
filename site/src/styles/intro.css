@@ -1,0 +1,442 @@
+.intro {
+  z-index: 30;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(245, 184, 46, 0.07) 0%, transparent 38%),
+    radial-gradient(circle at 50% 110%, rgba(46, 77, 123, 0.32) 0%, transparent 60%),
+    var(--ink);
+  opacity: 1;
+  transition:
+    opacity 1.2s var(--ease-soft),
+    transform 1.4s var(--ease-out);
+}
+
+.intro.is-leaving {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+.intro__grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, rgba(246, 239, 226, 0.13) 1px, transparent 1.2px);
+  background-size: 30px 30px;
+  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 0%, transparent 72%);
+  opacity: 0.35;
+}
+
+.intro__inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  text-align: center;
+}
+
+.call-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  margin-bottom: 34px;
+}
+
+.call-orbit__ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(245, 184, 46, 0.28);
+  border-radius: 50%;
+  animation: call-pulse 4.2s var(--ease-out) infinite;
+}
+
+.call-orbit__ring--2 {
+  inset: 16px;
+  animation-delay: 0.7s;
+  border-color: rgba(246, 239, 226, 0.16);
+}
+
+.call-orbit__ring--3 {
+  inset: 32px;
+  animation-delay: 1.4s;
+  border-color: rgba(245, 184, 46, 0.16);
+}
+
+.call-orbit__dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--honey);
+  box-shadow: 0 0 16px rgba(255, 216, 112, 0.9);
+  animation: call-orbit 7s linear infinite;
+}
+
+.call-orbit__flower {
+  color: var(--sunflower);
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1;
+  text-shadow: 0 0 30px rgba(245, 184, 46, 0.5);
+  animation: flower-breathe 4.2s var(--ease-in-out) infinite;
+}
+
+@keyframes call-pulse {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes call-orbit {
+  from {
+    transform: rotate(0deg) translateX(66px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(66px) rotate(-360deg);
+  }
+}
+
+@keyframes flower-breathe {
+  0%,
+  100% {
+    transform: scale(0.96) rotate(-4deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.06) rotate(4deg);
+    opacity: 1;
+  }
+}
+
+.intro__kicker {
+  margin: 0 0 56px;
+}
+
+.intro__title {
+  margin: 0;
+  color: var(--cream);
+  font-family: var(--font-serif);
+  font-size: clamp(92px, 16vw, 210px);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+  line-height: 0.78;
+  text-shadow:
+    0 0 80px rgba(245, 184, 46, 0.12),
+    0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.intro__caller {
+  margin: 30px 0 0;
+  color: rgba(246, 239, 226, 0.82);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+
+.intro__waiting {
+  min-height: 1.7em;
+  margin: 18px 0 0;
+  color: var(--blush);
+  font-family: var(--font-serif);
+  font-size: clamp(19px, 2vw, 24px);
+  font-style: italic;
+  letter-spacing: 0.01em;
+  opacity: 0;
+  transition: opacity 0.8s var(--ease-soft);
+}
+
+.intro__waiting.is-visible {
+  opacity: 1;
+}
+
+.intro__inner .btn--primary {
+  min-height: 48px;
+  margin-top: 30px;
+  padding: 13px 34px;
+  font-size: 11px;
+}
+
+.intro__hint {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  opacity: 0.7;
+  text-transform: uppercase;
+}
+
+.intro__foot {
+  position: absolute;
+  bottom: calc(24px + var(--safe-bottom));
+  left: 50%;
+  margin: 0;
+  color: rgba(140, 150, 172, 0.55);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* ---------- Título ---------- */
+.title-screen {
+  z-index: 25;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(245, 184, 46, 0.08) 0%, transparent 34%),
+    radial-gradient(circle at 50% 100%, rgba(46, 77, 123, 0.28) 0%, transparent 58%),
+    var(--ink);
+  opacity: 0;
+  transition: opacity 1.2s var(--ease-soft);
+}
+
+.title-screen.is-visible {
+  opacity: 1;
+}
+
+.title-screen__glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(900px, 120vw);
+  height: min(900px, 120vw);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 184, 46, 0.06) 0%, transparent 65%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.title-screen__inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+
+.title {
+  margin: 20px 0 0;
+  color: var(--cream);
+  font-family: var(--font-serif);
+  font-size: clamp(104px, 19vw, 290px);
+  font-weight: 400;
+  letter-spacing: 0.055em;
+  line-height: 0.82;
+  text-indent: 0.055em;
+  text-shadow:
+    0 0 100px rgba(245, 184, 46, 0.1),
+    0 20px 70px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 1.6s var(--ease-soft),
+    transform 1.6s var(--ease-out);
+}
+
+.title-screen.is-visible .title {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.title__rule {
+  width: 0;
+  height: 1px;
+  margin: 28px 0 22px;
+  background: linear-gradient(90deg, transparent, var(--sunflower), transparent);
+  transition: width 1.4s var(--ease-out) 0.5s;
+}
+
+.title-screen.is-visible .title__rule {
+  width: 120px;
+}
+
+.title__sub {
+  margin: 0;
+  color: rgba(246, 239, 226, 0.55);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  opacity: 0;
+  text-transform: uppercase;
+  transition: opacity 1.2s var(--ease-soft) 0.8s;
+}
+
+.title-screen.is-visible .title__sub {
+  opacity: 1;
+}
+
+.boot {
+  display: grid;
+  gap: 7px;
+  min-height: 92px;
+  margin-top: 46px;
+  color: rgba(140, 150, 172, 0.85);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.boot__line {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.5s var(--ease-soft),
+    transform 0.5s var(--ease-out);
+}
+
+.boot__line.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.boot__prompt {
+  color: var(--sunflower);
+}
+
+.boot__ok {
+  color: var(--honey);
+}
+
+.title__enter {
+  margin: 26px 0 0;
+  color: var(--honey);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  animation: enter-pulse 2.6s var(--ease-in-out) infinite;
+}
+
+@keyframes enter-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px) {
+  .intro__kicker {
+    margin-bottom: 40px;
+  }
+
+  .intro__title {
+    font-size: clamp(84px, 25vw, 150px);
+  }
+
+  .title {
+    font-size: clamp(88px, 27vw, 170px);
+  }
+
+  .boot {
+    margin-top: 32px;
+    font-size: 9px;
+  }
+
+  .title-screen__inner {
+    padding: 0 6px;
+  }
+}
+
+/* Horizontal bajo (teléfono girado): la intro y el título caben completos. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .intro__foot,
+  .intro__waiting,
+  .call-orbit__dot {
+    display: none;
+  }
+
+  .call-orbit {
+    width: 92px;
+    height: 92px;
+    margin-bottom: 14px;
+  }
+
+  .call-orbit__ring--2 {
+    inset: 11px;
+  }
+
+  .call-orbit__ring--3 {
+    inset: 22px;
+  }
+
+  .call-orbit__flower {
+    font-size: 20px;
+  }
+
+  .intro__kicker {
+    margin-bottom: 16px;
+  }
+
+  .intro__title {
+    font-size: clamp(58px, 17vh, 88px);
+    line-height: 0.9;
+  }
+
+  .intro__caller {
+    margin-top: 12px;
+    font-size: 9px;
+    letter-spacing: 0.24em;
+  }
+
+  .intro__inner .btn--primary {
+    min-height: 40px;
+    margin-top: 14px;
+    padding: 10px 26px;
+    font-size: 10px;
+  }
+
+  .intro__hint {
+    margin-top: 10px;
+    font-size: 8px;
+  }
+
+  .title-screen__glow {
+    width: 520px;
+    height: 520px;
+  }
+
+  .title {
+    margin-top: 0;
+    font-size: clamp(56px, 16vh, 88px);
+  }
+
+  .title__rule {
+    margin: 12px 0 10px;
+  }
+
+  .title__sub {
+    font-size: 8px;
+  }
+
+  .boot {
+    min-height: 0;
+    margin-top: 16px;
+    gap: 3px;
+    font-size: 8.5px;
+    line-height: 1.45;
+  }
+
+  .title__enter {
+    margin-top: 12px;
+    font-size: 8.5px;
+  }
+}
