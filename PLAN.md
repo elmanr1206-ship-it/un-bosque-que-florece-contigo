@@ -1,46 +1,62 @@
 # Plan: SOLAZ — regalo interactivo para Mariana
 
-> **Estado v2 — implementado el 15-dic-2026.** El plan original (secciones 1–7)
-> quedó como registro de la exploración; esta sección resume lo que realmente
-> se construyó y las decisiones cerradas.
+> **Estado v4 — 17-dic-2026 (vigente): «SOLAZ — dos orillas».**
+> El prototipo BLOOM (v3: girasol + ASCII/película) y la rosa de 117 idiomas
+> quedaron atrás como legado; se conservan compilando, pero el recorrido ya no
+> los importa. Las secciones 1–7 de este documento quedan como registro de la
+> exploración inicial; lo que sigue es lo implementado.
 >
-> **Concepto:** *SOLAZ* (descanso, consuelo, refugio). Contiene «SOL» y dialoga
-> con el girasol. Nombre aún pendiente de confirmación por Roberto.
+> **Concepto:** *SOLAZ* (descanso, consuelo, refugio) en **pixel-art de
+> principio a fin**, romántico y tranquilo, ambientado en el lago nocturno de
+> la Universidad del Magdalena y en Taganga.
 >
-> **Formato:** experiencia web privada, PC primero (16:9), responsive a móvil
-> (9:16). Sin backend.
+> **Formato:** página pública (sin `noindex`), prioridad escritorio
+> horizontal; móvil y tablet como soporte secundario. Sin backend. Scroll
+> narrativo con una interacción real en cada parada y replay.
 >
-> **Narrativa (6 pantallas):** llamada entrante «¿Aló?» → título SOLAZ →
-> lago de noche → corazón con contador de días → campo de girasoles → carta →
-> QR final.
+> **Narrativa (10 capítulos):** portada → llamada/avatar de Mariana → lago
+> nocturno (4 destellos + calmar el agua) → hilo de luz por la costa (4
+> waypoints) → Taganga (malecón, playa, cerros) → conchas (9 comunes + 3
+> especiales + dorada opcional tras 3 saltos entre rocas) → pulsera (5 conchas,
+> hilo y dije, persistente en escenas posteriores) → atardecer (mirador, playa,
+> malecón; beso visual en la playa) → cierre visual sin carta ni confesión.
+> Mariana es la única protagonista; el beso se sugiere con luz, encuadre y
+> símbolos.
 >
-> **Stack real:** Vite 8 + TypeScript 7 + Three.js (MIT) con shaders GLSL
-> propios; DOM/CSS para tipografía y carta; sin framework de UI. Audio con
-> `<audio>` + Web Audio `AnalyserNode`. QR con `qrcode` (MIT).
+> **Stack real:** Vite 8 + TypeScript 7, Canvas 2D a baja resolución lógica
+> escalado con `image-rendering: pixelated`, DOM/CSS para interfaz, sin
+> framework de UI y sin peticiones externas en runtime. `qrcode` (MIT) para el
+> QR futuro.
 >
-> **Dirección de arte:** «Girasol Nocturno» — ink, navy, azules, blush, rosa,
-> girasol y crema; Instrument Serif (OFL) + Departure Mono (MIT) + JetBrains
-> Mono (OFL).
+> **Dirección de arte:** pixel-art nocturno (azules profundos, luces cálidas)
+> para el lago; hilo de luz sobre mapa de la costa; Taganga real (bahía en
+> herradura, cerros secos, casas bajas, lanchas de colores, arena gruesa,
+> malecón) y atardecer naranja/púrpura. Sin pelícanos, fogatas, tiquetes,
+> Buenavista ni confesión.
 >
-> **Escenas:** lago dot-matrix a partir de una foto real (recorte 3044×1712),
-> con parallax, estrellas, luciérnagas, muelle y pareja en SVG; corazón de
-> 15 000 partículas con latido doble; campo de girasoles 3D procedural con
-> pétalos texturizados y centro Fibonacci.
+> **Avatar y coleccionables:** avatar personalizable (peinado, color de pelo,
+> piel, ropa y detalle); 13 conchas en total (12 para llenar el frasco + 1
+> dorada opcional); pulsera de 5 conchas con hilo y dije; estado en
+> `localStorage`.
 >
-> **Fecha y contador:** inicio 13-sep-2026; al 15-dic-2026 son **93 días**.
-> Cálculo por día calendario, sin desfases de zona horaria.
+> **Playlist local:** Dynamic Island de iPhone en pixel-art (sin logo Apple),
+> sin autoplay, con soporte para varias canciones, volumen, progreso y hueco
+> reservado para QR futuro (`content.qr.url = ''`). Pista de ejemplo: «So Fine»
+> de Mint Condition (`public/audio/so-fine.mp3`), uso local/privado; revisar
+> licencia antes de publicar abiertamente.
 >
-> **Canción:** «So Fine» de Mint Condition, en `public/audio/so-fine.mp3`
-> (128 kbps). Reproducción privada, sin fines comerciales.
+> **Legado que sigue compilando:** corazón de glifos, rosa de texto (117
+> idiomas, porte MIT de `Rishisharma029/language-of-love`), girasol/BLOOM,
+> lago estacional, `src/ascii/`, `public/textures/bloom`, `scripts/` y
+> `bloom.html`. No se borran.
 >
-> **QR:** configurable en `content.final.qrTarget`; por defecto `'self'`
-> (la URL publicada, sin hash).
->
-> **Pendientes de Roberto:** confirmar el nombre, reemplazar el borrador de la
-> carta, elegir el destino final del QR y publicar en un enlace privado.
+> **Pendientes antes de publicar:** confirmar canciones definitivas y sus
+> licencias, definir `content.qr.url`, elegir hosting/URL pública y probar en
+> el móvil de Mariana.
 >
 > **Cómo se ejecuta:** `npm run build` + `npm run preview` (o servir `dist/`);
-> tests con `npm test`; cobertura con `npm run test:coverage`.
+> tests con `npm test`; cobertura con `npm run test:coverage`. El detalle de
+> edición y estructura vive en `site/README.md`.
 
 ## 1. Resumen de la idea
 

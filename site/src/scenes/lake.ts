@@ -1,378 +1,566 @@
-import * as THREE from 'three';
-import { content } from '../content';
-import { CanvasScene, type SceneContext } from './base';
+import { PixelScene } from './pixel';
+import type { SceneContext } from './base';
+import { SUMMER, type RGB, cssRgb, mixRgb, mixRamps, seasonPalette } from './lakePalettes';
+import { createLakeLayout, type LakeLayout } from './lakeLayout';
+import { bayerAt, paintLakeBackdrop } from './lakePaint';
+import { paintLakeOverlay } from './lakeFoliage';
+import { seededRandom } from './palette';
 
-const PHOTO_ASPECT = 3044 / 1712;
-const HORIZON = 0.404;
+/**
+ * El lago: escena pixel-art original de un claro junto al agua con un árbol
+ * enorme, un columpio y un ciclo de cuatro estaciones. Todo el arte se genera
+ * por procedimiento en este módulo y sus auxiliares; no usa arte de terceros.
+ */
 
-const vertexShader = /* glsl */ `
-  varying vec2 vUv;
+const HOLD = 2.6;
+const TRANS = 1.0;
+const PERIOD = HOLD + TRANS;
 
-  void main() {
-    vUv = uv;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
+interface Sparkle {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  speed: number;
+  phase: number;
+  drift: number;
+  strength: number;
+  tone: number;
+}
+
+interface Ripple {
+  x0: number;
+  y: number;
+  w: number;
+  range: number;
+  speed: number;
+  dir: number;
+  alpha: number;
+  phase: number;
+  light: boolean;
+}
+
+interface Beam {
+  top: number;
+  topHalf: number;
+  bot: number;
+  botHalf: number;
+  alpha: number;
+  phase: number;
+}
+
+interface Mote {
+  x: number;
+  y: number;
+  fall: number;
+  sway: number;
+  phase: number;
+  freq: number;
+  size: number;
+  tone: number;
+}
+
+function makeBase(W: number, H: number, season: number): ImageData {
+  const img = paintLakeBackdrop(W, H, season);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('No se pudo preparar la base del lago.');
+  ctx.putImageData(img, 0, 0);
+  paintLakeOverlay(ctx, W, H, createLakeLayout(W, H), season, seasonPalette(season));
+  return ctx.getImageData(0, 0, W, H);
+}
+
+function wrapMotion(value: number): number {
+  const span = 1.16;
+  const shifted = value + 0.08;
+  return (((shifted % span) + span) % span) - 0.08;
+}
+
+function drawLine1px(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  lit: string,
+  dim: string,
+): void {
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+  let px = Number.NaN;
+  let py = Number.NaN;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const x = Math.round(x0 + (x1 - x0) * t);
+    const y = Math.round(y0 + (y1 - y0) * t);
+    if (x === px && y === py) continue;
+    px = x;
+    py = y;
+    ctx.fillStyle = i % 5 === 2 ? dim : lit;
+    ctx.fillRect(x, y, 1, 1);
   }
-`;
+}
 
-const fragmentShader = /* glsl */ `
-  precision highp float;
-
-  varying vec2 vUv;
-
-  uniform sampler2D uPhoto;
-  uniform vec2 uResolution;
-  uniform vec2 uPointer;
-  uniform float uTime;
-  uniform float uAudio;
-  uniform float uPhase;
-  uniform float uReveal;
-
-  float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
+function fillQuad(
+  ctx: CanvasRenderingContext2D,
+  quad: readonly [number, number][],
+  fill: string,
+): void {
+  ctx.fillStyle = fill;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const [, y] of quad) {
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
   }
-
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
-      mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
-      u.y
-    );
-  }
-
-  vec3 grade(vec3 c, float phase) {
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-
-    // Tinte nocturno: azul en las sombras, neutro en las luces.
-    vec3 tint = mix(vec3(0.74, 0.86, 1.10), vec3(1.04, 1.00, 1.00), phase);
-    vec3 col = c * tint;
-
-    // Azul profundo en las zonas sin luz, sin borrar el color de la foto.
-    col = mix(col, vec3(0.014, 0.030, 0.064), (1.0 - smoothstep(0.0, 0.24, l)) * 0.45);
-
-    // Las luces del lugar conservan su color: azul del puente, ámbar de la casa.
-    col += c * smoothstep(0.22, 0.9, l) * 0.22;
-    return col;
-  }
-
-  void main() {
-    vec2 uv = vUv;
-    vec2 px = uv * uResolution;
-
-    // Rejilla de puntos (dot-matrix). El tamaño se mide en píxeles CSS.
-    float pitch = 6.2 + uAudio * 1.4;
-    vec2 cell = floor(px / pitch);
-    vec2 local = fract(px / pitch) - 0.5;
-    vec2 cellCenter = (cell + 0.5) * pitch / uResolution;
-
-    float aspect = uResolution.x / uResolution.y;
-    float depth = smoothstep(0.1, 1.0, 1.0 - uv.y);
-    vec2 parallax = uPointer * vec2(0.014, 0.009) * (0.35 + depth * 0.9);
-
-    // object-fit: cover, con un pequeño zoom para que el parallax no muestre bordes.
-    vec2 imgUv = cellCenter;
-    if (aspect > ${PHOTO_ASPECT.toFixed(5)}) {
-      imgUv.y = (imgUv.y - 0.5) * (${PHOTO_ASPECT.toFixed(5)} / aspect) + 0.5;
-    } else {
-      imgUv.x = (imgUv.x - 0.5) * (aspect / ${PHOTO_ASPECT.toFixed(5)}) + 0.5;
+  for (let y = Math.floor(minY); y <= Math.ceil(maxY); y += 1) {
+    const xs: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const a = quad[i] ?? [0, 0];
+      const b = quad[(i + 1) % 4] ?? [0, 0];
+      const [x1, y1] = a;
+      const [x2, y2] = b;
+      if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+        const t = (y - y1) / (y2 - y1);
+        xs.push(x1 + (x2 - x1) * t);
+      }
     }
-    imgUv = (imgUv - 0.5) * 1.05 + 0.5;
-    imgUv += parallax;
-
-    // Ondulación del agua: solo por debajo de la orilla.
-    float water = smoothstep(${HORIZON.toFixed(4)}, ${HORIZON.toFixed(4)} - 0.30, imgUv.y);
-    if (imgUv.y < ${HORIZON.toFixed(4)}) {
-      float ripple =
-        sin(imgUv.y * 240.0 + uTime * 1.25) * 0.0016 +
-        sin(imgUv.x * 120.0 - uTime * 0.9) * 0.0011 +
-        noise(vec2(imgUv.x * 24.0, imgUv.y * 90.0 - uTime * 0.5)) * 0.0018;
-      imgUv.x += ripple * (0.35 + water);
-    }
-
-    imgUv = clamp(imgUv, vec2(0.002), vec2(0.998));
-
-    vec3 photo = texture2D(uPhoto, imgUv).rgb;
-    float lum = dot(photo, vec3(0.299, 0.587, 0.114));
-
-    // Cada punto respira con la canción y con la luz de la foto.
-    float radius = (0.24 + 0.36 * sqrt(lum)) * (0.92 + uAudio * 0.30);
-    float dist = length(local);
-    float dotMask = smoothstep(radius + 0.045, radius - 0.055, dist);
-
-    float reveal = smoothstep(hash12(cell * 0.37) - 0.18, hash12(cell * 0.37) + 0.06, uReveal);
-    dotMask *= reveal;
-
-    vec3 col = grade(photo, uPhase);
-    col *= 0.82 + 0.56 * smoothstep(0.0, 0.9, lum);
-    col += vec3(0.16, 0.10, 0.02) * pow(lum, 3.2);
-
-    // Fondo: noche profunda con un halo tenue alrededor de cada punto.
-    vec3 background = vec3(0.010, 0.016, 0.032);
-    background += vec3(0.010, 0.018, 0.038) * smoothstep(0.0, 1.0, 1.0 - uv.y);
-    background += vec3(0.008, 0.018, 0.038) * water;
-    float halo = smoothstep(0.9, 0.1, dist) * 0.14 * lum;
-    vec3 color = background + col * dotMask + col * halo * (1.0 - dotMask);
-
-    // Estrellas: solo en el cielo alto y en las celdas más oscuras.
-    float sky = smoothstep(${HORIZON.toFixed(4)}, 0.85, imgUv.y);
-    float starSeed = hash12(cell + 19.7);
-    float star = step(0.9955, starSeed);
-    float twinkle = 0.55 + 0.45 * sin(uTime * 1.8 + starSeed * 60.0);
-    color += vec3(0.75, 0.84, 1.0) * star * twinkle * sky * (1.0 - smoothstep(0.03, 0.16, lum));
-
-    // Destellos en el agua.
-    float sparkle = pow(
-      max(0.0, sin(imgUv.y * 420.0 - uTime * 2.1 + noise(imgUv * vec2(36.0, 9.0)) * 7.0)),
-      14.0
-    );
-    color += vec3(1.0, 0.72, 0.30) * sparkle * water * (0.08 + uAudio * 0.22);
-
-    // Viñeta y grano.
-    vec2 q = uv - 0.5;
-    color *= 1.0 - dot(q, q) * 0.62;
-    float grain = hash12(px + fract(uTime) * 371.0) - 0.5;
-    color += grain * 0.018;
-
-    gl_FragColor = vec4(color, 1.0);
+    if (xs.length < 2) continue;
+    xs.sort((a, b) => a - b);
+    const xa = Math.round(xs[0] ?? 0);
+    const xb = Math.round(xs[xs.length - 1] ?? 0);
+    if (xb >= xa) ctx.fillRect(xa, y, xb - xa + 1, 1);
   }
-`;
+}
 
-const fireflyVertex = /* glsl */ `
-  attribute float aSize;
-  attribute float aPhase;
-  attribute vec3 aColor;
-
-  uniform float uTime;
-  uniform float uDpr;
-  uniform float uAudio;
-
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    vec3 p = position;
-    p.x += sin(uTime * 0.22 + aPhase * 6.283) * 0.028;
-    p.y += cos(uTime * 0.18 + aPhase * 4.1) * 0.02;
-
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-
-    float flicker = 0.5 + 0.5 * sin(uTime * 2.3 + aPhase * 21.0);
-    gl_PointSize = aSize * uDpr * (0.9 + flicker * 0.9 + uAudio * 0.7);
-
-    vColor = aColor;
-    vAlpha = 0.2 + flicker * 0.8;
-  }
-`;
-
-const fireflyFragment = /* glsl */ `
-  precision highp float;
-
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    float d = length(gl_PointCoord - 0.5);
-    float alpha = smoothstep(0.5, 0.05, d);
-    float core = smoothstep(0.16, 0.0, d);
-    gl_FragColor = vec4(vColor + core * 0.35, alpha * vAlpha * 0.75);
-  }
-`;
-
-export class LakeScene extends CanvasScene {
-  private readonly uniforms: {
-    uPhoto: { value: THREE.Texture };
-    uResolution: { value: THREE.Vector2 };
-    uPointer: { value: THREE.Vector2 };
-    uTime: { value: number };
-    uAudio: { value: number };
-    uPhase: { value: number };
-    uReveal: { value: number };
-  };
-
-  private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
-  private readonly photoTexture: THREE.Texture;
-  private readonly fireflies: THREE.Points;
-  private readonly fireflyMaterial: THREE.ShaderMaterial;
-  private fullPhotoLoaded = false;
+export class LakeScene extends PixelScene {
+  private readonly low: HTMLCanvasElement;
+  private readonly lowCtx: CanvasRenderingContext2D;
+  private W = 1;
+  private H = 1;
+  private scale = 4;
+  private layout: LakeLayout = createLakeLayout(1, 1);
+  private bases: ImageData[] = [];
+  private frame: ImageData | null = null;
+  private sparkles: Sparkle[] = [];
+  private ripples: Ripple[] = [];
+  private beams: Beam[] = [];
+  private motes: Mote[][] = [[], [], [], []];
 
   constructor(canvas: HTMLCanvasElement, context: SceneContext) {
-    super(canvas, context, 1.5);
-
-    this.photoTexture = this.createPlaceholderTexture();
-    this.uniforms = {
-      uPhoto: { value: this.photoTexture },
-      uResolution: { value: new THREE.Vector2(1, 1) },
-      uPointer: { value: new THREE.Vector2() },
-      uTime: { value: 0 },
-      uAudio: { value: 0 },
-      uPhase: { value: 0.18 },
-      uReveal: { value: 0 },
-    };
-
-    const material = new THREE.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
-      uniforms: this.uniforms,
-      depthTest: false,
-      depthWrite: false,
-    });
-
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-    quad.frustumCulled = false;
-    this.scene.add(quad);
-
-    this.camera.position.set(0, 0, 1);
-    this.camera.lookAt(0, 0, 0);
-
-    this.fireflyMaterial = new THREE.ShaderMaterial({
-      vertexShader: fireflyVertex,
-      fragmentShader: fireflyFragment,
-      uniforms: {
-        uTime: { value: 0 },
-        uDpr: { value: this.dpr },
-        uAudio: { value: 0 },
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      blending: THREE.AdditiveBlending,
-    });
-
-    this.fireflies = this.createFireflies();
-    this.fireflies.renderOrder = 2;
-    this.scene.add(this.fireflies);
-
-    this.loadPhoto();
-    this.resize();
+    super(canvas, context);
+    this.low = document.createElement('canvas');
+    const lowCtx = this.low.getContext('2d');
+    if (!lowCtx) throw new Error('No se pudo inicializar el lago.');
+    this.lowCtx = lowCtx;
   }
 
-  protected onResize(width: number, height: number): void {
-    this.uniforms.uResolution.value.set(width, height);
-    this.fireflyMaterial.uniforms.uDpr!.value = this.dpr;
+  protected onResize(_width: number, _height: number, dpr: number): void {
+    const scale = Math.max(2, Math.round(3.6 * dpr));
+    const W = Math.max(8, Math.ceil(this.canvas.width / scale));
+    const H = Math.max(8, Math.ceil(this.canvas.height / scale));
+    this.scale = scale;
+    this.W = W;
+    this.H = H;
+    this.low.width = W;
+    this.low.height = H;
+    this.layout = createLakeLayout(W, H);
+    this.frame = this.lowCtx.createImageData(W, H);
+    this.bases = [0, 1, 2, 3].map((season) => makeBase(W, H, season));
+    this.buildDynamics();
+  }
+
+  private buildDynamics(): void {
+    const { W, H, layout } = this;
+    const rng = seededRandom(0x1a4e + W * 53 + H * 29);
+
+    // Destellos del parche de sol y de la columna de reflejo.
+    const sparkles: Sparkle[] = [];
+    const patchCount = Math.round(46 + W * 0.28);
+    for (let i = 0; i < patchCount; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const rad = Math.sqrt(rng());
+      const x = layout.sunX + Math.cos(angle) * layout.sunRx * rad * 0.94;
+      const y = layout.sunY + Math.sin(angle) * layout.sunRy * rad * 0.9;
+      if (y < layout.horizonY + 2 || y > layout.bankY - 2) continue;
+      sparkles.push({
+        x: Math.round(x),
+        y: Math.round(y),
+        w: 1 + Math.floor(rng() * 3),
+        h: 1,
+        speed: 1.6 + rng() * 2.8,
+        phase: rng() * Math.PI * 2,
+        drift: 1.5 + rng() * 2.5,
+        strength: 0.6 + rng() * 0.4,
+        tone: rng() < 0.55 ? 0 : rng() < 0.7 ? 1 : 2,
+      });
+    }
+    const columnCount = Math.round(10 + W * 0.06);
+    for (let i = 0; i < columnCount; i += 1) {
+      const y = layout.horizonY + 3 + rng() * (layout.bankY - layout.horizonY - 8);
+      const spread = layout.sunRx * (0.28 + 0.25 * rng());
+      const x = layout.sunX + (rng() - 0.5) * 2 * spread;
+      sparkles.push({
+        x: Math.round(x),
+        y: Math.round(y),
+        w: 2 + Math.floor(rng() * 4),
+        h: 1,
+        speed: 1.1 + rng() * 2,
+        phase: rng() * Math.PI * 2,
+        drift: 2 + rng() * 3,
+        strength: 0.4 + rng() * 0.35,
+        tone: rng() < 0.4 ? 0 : 1,
+      });
+    }
+    const ambientCount = Math.round(10 + W * 0.07);
+    const xLimit = Math.round(layout.trunkX - layout.trunkWidth * 1.1);
+    for (let i = 0; i < ambientCount; i += 1) {
+      const y = layout.horizonY + 4 + rng() * (layout.bankY - layout.horizonY - 8);
+      const x = 3 + rng() * Math.max(4, xLimit - 6);
+      sparkles.push({
+        x: Math.round(x),
+        y: Math.round(y),
+        w: 2 + Math.floor(rng() * 4),
+        h: 1,
+        speed: 0.9 + rng() * 1.4,
+        phase: rng() * Math.PI * 2,
+        drift: 2 + rng() * 3,
+        strength: 0.28 + rng() * 0.25,
+        tone: 1 + Math.floor(rng() * 2),
+      });
+    }
+    this.sparkles = sparkles;
+
+    // Ondas horizontales que derivan despacio.
+    const ripples: Ripple[] = [];
+    const rippleCount = Math.round(9 + W * 0.1);
+    for (let i = 0; i < rippleCount; i += 1) {
+      const w = 5 + Math.floor(rng() * 11);
+      const range = Math.max(w + 4, xLimit - 6);
+      ripples.push({
+        x0: Math.round(rng() * range),
+        y: Math.round(layout.horizonY + 5 + rng() * (layout.bankY - layout.horizonY - 12)),
+        w,
+        range,
+        speed: 1.6 + rng() * 3.4,
+        dir: rng() < 0.5 ? -1 : 1,
+        alpha: 0.14 + rng() * 0.2,
+        phase: rng() * Math.PI * 2,
+        light: rng() < 0.68,
+      });
+    }
+    this.ripples = ripples;
+
+    // Haces de luz que cruzan el claro.
+    this.beams = [
+      { top: 0.33, topHalf: 0.02, bot: 0.23, botHalf: 0.075, alpha: 0.085, phase: 0.2 },
+      { top: 0.45, topHalf: 0.024, bot: 0.53, botHalf: 0.09, alpha: 0.06, phase: 1.9 },
+      { top: 0.56, topHalf: 0.016, bot: 0.44, botHalf: 0.06, alpha: 0.05, phase: 3.4 },
+      { top: 0.17, topHalf: 0.018, bot: 0.11, botHalf: 0.07, alpha: 0.05, phase: 4.6 },
+    ];
+
+    const unit = Math.min(H, W * 1.55);
+    const makeMotes = (
+      count: number,
+      yMin: number,
+      yMax: number,
+      fallMin: number,
+      fallMax: number,
+      swayPx: number,
+      sizeUp: number,
+    ): Mote[] => {
+      const list: Mote[] = [];
+      for (let i = 0; i < count; i += 1) {
+        list.push({
+          x: rng(),
+          y: yMin + rng() * (yMax - yMin),
+          fall: fallMin + rng() * (fallMax - fallMin),
+          sway: (0.35 + rng() * swayPx) * (unit / 220),
+          phase: rng() * Math.PI * 2,
+          freq: 0.5 + rng() * 1.1,
+          size: rng() < sizeUp ? 2 : 1,
+          tone: Math.floor(rng() * 3),
+        });
+      }
+      return list;
+    };
+
+    this.motes = [
+      makeMotes(Math.round(8 + W * 0.11), 0.22, 0.95, 0.012, 0.034, 14, 0.42),
+      makeMotes(Math.round(6 + W * 0.085), 0.08, 0.95, 0.032, 0.075, 20, 0.3),
+      makeMotes(Math.round(14 + W * 0.22), 0.02, 0.95, 0.03, 0.072, 13, 0.22),
+      makeMotes(Math.round(6 + W * 0.1), 0.1, 0.95, 0.022, 0.05, 20, 0.35),
+    ];
   }
 
   protected draw(_delta: number, time: number): void {
-    const audio = this.context.getAudioLevel();
-    const reveal = Math.min(1, Math.max(0, (time - 0.15) / 2.4));
-    const phase = 0.18 + 0.82 * Math.min(1, Math.max(0, (time - 1.2) / 55));
+    const frame = this.frame;
+    if (!frame || this.bases.length < 4) return;
+    const { W, H, layout } = this;
+    const reduced = this.context.reducedMotion ?? false;
+    const t = reduced ? 0 : time;
 
-    this.uniforms.uTime.value = time;
-    this.uniforms.uAudio.value = audio;
-    this.uniforms.uReveal.value = reveal * reveal * (3 - 2 * reveal);
-    this.uniforms.uPhase.value = phase;
-    this.uniforms.uPointer.value.copy(this.smoothPointer);
-
-    this.fireflyMaterial.uniforms.uTime!.value = time;
-    this.fireflyMaterial.uniforms.uAudio!.value = audio;
-    this.fireflies.position.x = this.smoothPointer.x * 0.02;
-    this.fireflies.position.y = this.smoothPointer.y * 0.012;
-
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  private createPlaceholderTexture(): THREE.Texture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 16;
-    canvas.height = 9;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const gradient = ctx.createLinearGradient(0, 0, 0, 9);
-      gradient.addColorStop(0, '#070b14');
-      gradient.addColorStop(0.55, '#16294a');
-      gradient.addColorStop(0.62, '#2e4d7b');
-      gradient.addColorStop(1, '#070b14');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, 16, 9);
+    // Posición en el ciclo de estaciones y fundido ordenado entre bases.
+    const cyclePos = (t / PERIOD) % 4;
+    const from = Math.floor(cyclePos) % 4;
+    const frac = cyclePos - Math.floor(cyclePos);
+    let to = from;
+    let blend = 0;
+    if (frac > HOLD) {
+      to = (from + 1) % 4;
+      blend = (frac - HOLD) / TRANS;
     }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    return texture;
-  }
 
-  private loadPhoto(): void {
-    const base = import.meta.env.BASE_URL;
-    const loader = new THREE.TextureLoader();
-
-    loader.load(
-      `${base}images/lake-night-tiny.jpg`,
-      (tiny) => {
-        if (this.fullPhotoLoaded) {
-          tiny.dispose();
-          return;
+    const out = frame.data;
+    const a = this.bases[from]?.data;
+    const bData = this.bases[to]?.data;
+    if (!a || !bData) return;
+    if (to === from || blend <= 0.001) {
+      out.set(a);
+    } else {
+      const sweep = 0.12;
+      for (let y = 0; y < H; y += 1) {
+        const rowBase = y * W * 4;
+        for (let x = 0; x < W; x += 1) {
+          const threshold = bayerAt(x, y) * (1 - sweep) + (x / W) * sweep;
+          const si = rowBase + x * 4;
+          if (blend > threshold) {
+            out[si] = bData[si] ?? 0;
+            out[si + 1] = bData[si + 1] ?? 0;
+            out[si + 2] = bData[si + 2] ?? 0;
+            out[si + 3] = 255;
+          } else {
+            out[si] = a[si] ?? 0;
+            out[si + 1] = a[si + 1] ?? 0;
+            out[si + 2] = a[si + 2] ?? 0;
+            out[si + 3] = 255;
+          }
         }
-        tiny.colorSpace = THREE.SRGBColorSpace;
-        tiny.minFilter = THREE.LinearFilter;
-        tiny.magFilter = THREE.LinearFilter;
-        this.uniforms.uPhoto.value = tiny;
-        this.photoTexture.dispose();
-      },
-      undefined,
-      () => undefined,
-    );
-
-    // En pantallas pequeñas basta la versión de 1600 px: menos peso y menos
-    // memoria de GPU, sin diferencia visible en la rejilla de puntos.
-    const photoSrc = window.innerWidth < 900 ? 'images/lake-night-1600.jpg' : content.lake.photo;
-
-    loader.load(
-      `${base}${photoSrc}`,
-      (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
-        texture.generateMipmaps = false;
-        this.fullPhotoLoaded = true;
-        this.uniforms.uPhoto.value = texture;
-      },
-      undefined,
-      () => undefined,
-    );
-  }
-
-  private createFireflies(): THREE.Points {
-    const count = window.innerWidth < 700 ? 38 : 64;
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const sizes = new Float32Array(count);
-    const phases = new Float32Array(count);
-
-    const palette = [
-      new THREE.Color('#ffd870'),
-      new THREE.Color('#f5b82e'),
-      new THREE.Color('#e8a7b0'),
-      new THREE.Color('#7ea6d9'),
-    ];
-
-    for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = (Math.random() * 2 - 1) * 1.05;
-      positions[i * 3 + 1] = -0.75 + Math.random() * 0.95;
-      positions[i * 3 + 2] = Math.random() * 0.6 - 0.2;
-
-      const color = palette[Math.floor(Math.random() * palette.length)] ?? palette[0]!;
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
-
-      sizes[i] = 1.4 + Math.random() * 2.8;
-      phases[i] = Math.random() * 10;
+      }
     }
 
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
-    geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-    geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    const ctx = this.lowCtx;
+    ctx.putImageData(frame, 0, 0);
 
-    const points = new THREE.Points(geometry, this.fireflyMaterial);
-    points.frustumCulled = false;
-    return points;
+    const palA = seasonPalette(from);
+    const palB = seasonPalette(to);
+    const k = to === from ? 0 : blend;
+    const water = mixRamps(palA.water, palB.water, k);
+    const waterGlow = mixRamps(palA.waterGlow, palB.waterGlow, k);
+    const rope = mixRamps(palA.rope, palB.rope, k);
+    const seat = mixRamps(palA.seat, palB.seat, k);
+    const motes = mixRamps(palA.motes, palB.motes, k);
+    const ray = mixRgb(palA.ray, palB.ray, k);
+    const audio = this.context.getAudioLevel();
+
+    const weights = [0, 0, 0, 0];
+    if (to === from) weights[from] = 1;
+    else {
+      weights[from] = 1 - blend;
+      weights[to] = blend;
+    }
+
+    /* Haces de luz (detrás de destellos y columpio). */
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const rayYStart = Math.round(layout.horizonY * 0.46);
+    const rayYEnd = Math.round(layout.bankY + H * 0.12);
+    for (const beam of this.beams) {
+      const sway = reduced ? 0 : Math.sin(t * 0.24 + beam.phase) * 0.012;
+      const pulse = 0.82 + 0.18 * Math.sin(t * 0.37 + beam.phase * 1.4);
+      for (let y = rayYStart; y < rayYEnd; y += 2) {
+        const v = (y - rayYStart) / (rayYEnd - rayYStart);
+        const fade = Math.pow(1 - v, 0.8);
+        const alpha = beam.alpha * pulse * (0.3 + 0.7 * fade) * (1 + audio * 0.12);
+        if (alpha < 0.008) continue;
+        const cx = (beam.top + (beam.bot - beam.top) * v + sway * v) * W;
+        const half = (beam.topHalf + (beam.botHalf - beam.topHalf) * v) * W;
+        ctx.globalAlpha = Math.min(0.25, alpha);
+        ctx.fillStyle = cssRgb(ray);
+        ctx.fillRect(Math.round(cx - half), y, Math.max(1, Math.round(half * 2)), 2);
+      }
+    }
+    ctx.restore();
+
+    /* Ondas y destellos del agua. */
+    const lightTint = mixRgb(water[1] ?? [120, 220, 210], waterGlow[1] ?? [200, 250, 240], 0.4);
+    const darkTint = water[4] ?? [20, 110, 130];
+    ctx.save();
+    for (const ripple of this.ripples) {
+      const shift = reduced ? 0 : t * ripple.speed * ripple.dir;
+      const x = ((((ripple.x0 + shift) % ripple.range) + ripple.range) % ripple.range) + 2;
+      const breathe = 0.72 + 0.28 * Math.sin(t * 0.8 + ripple.phase);
+      ctx.globalAlpha = ripple.alpha * breathe;
+      ctx.fillStyle = cssRgb(ripple.light ? lightTint : darkTint);
+      ctx.fillRect(Math.round(x), ripple.y, ripple.w, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    for (const sp of this.sparkles) {
+      const wave = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * sp.speed + sp.phase);
+      const shimmer = Math.pow(Math.max(0, wave), 2.3);
+      if (shimmer < 0.03) continue;
+      const alpha = Math.min(1, shimmer * sp.strength * (1 + audio * 0.18));
+      const dx = reduced ? 0 : Math.sin(t * 0.6 + sp.phase) * sp.drift;
+      const dy = reduced ? 0 : Math.round(Math.sin(t * 0.9 + sp.phase) * 0.6);
+      const color =
+        sp.tone === 0
+          ? (waterGlow[0] ?? [255, 255, 255])
+          : sp.tone === 1
+            ? (waterGlow[1] ?? [210, 250, 245])
+            : (waterGlow[2] ?? [150, 230, 225]);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = cssRgb(color);
+      ctx.fillRect(Math.round(sp.x + dx), Math.round(sp.y + dy), sp.w, sp.h);
+    }
+    ctx.restore();
+
+    /* Columpio: cuerdas y tablón con vaivén pendular. */
+    this.drawSwing(ctx, reduced ? 0 : time, rope, seat);
+
+    /* Motas de estación. */
+    ctx.save();
+    for (let s = 0; s < 4; s += 1) {
+      const weight = weights[s] ?? 0;
+      if (weight <= 0.02) continue;
+      const list = this.motes[s] ?? [];
+      for (const m of list) {
+        const color = motes[m.tone % motes.length] ?? [255, 255, 255];
+        if (s === 0) {
+          // Luciérnagas y polen luminoso: ascienden y titilan.
+          const yN = wrapMotion(m.y - t * m.fall);
+          const xN =
+            m.x + Math.sin(t * m.freq * 0.5 + m.phase) * (m.sway / W) + Math.sin(t * 0.21 + m.phase) * 0.012;
+          const blink = 0.3 + 0.7 * Math.max(0, Math.sin(t * m.freq * 1.15 + m.phase));
+          const alpha = weight * blink * (0.72 + audio * 0.35) * (reduced ? 0.7 : 1);
+          if (alpha < 0.05) continue;
+          const px = Math.round(xN * W);
+          const py = Math.round(yN * H);
+          ctx.globalAlpha = Math.min(1, alpha * 0.22);
+          ctx.fillStyle = cssRgb(color);
+          ctx.fillRect(px - 1, py - 1, m.size + 2, m.size + 2);
+          ctx.globalAlpha = Math.min(1, alpha);
+          ctx.fillRect(px, py, m.size, m.size);
+        } else if (s === 1) {
+          // Hojas de otoño girando al caer.
+          const yN = wrapMotion(m.y + t * m.fall);
+          const xN = m.x + Math.sin(t * m.freq * 1.7 + m.phase) * (m.sway / W);
+          const flutter = Math.sin(t * m.freq * 2.6 + m.phase) > 0;
+          ctx.globalAlpha = Math.min(1, weight * 0.92);
+          ctx.fillStyle = cssRgb(color);
+          ctx.fillRect(Math.round(xN * W), Math.round(yN * H), m.size + 1, flutter ? 1 : 2);
+        } else if (s === 2) {
+          // Copos de nieve lentos.
+          const yN = wrapMotion(m.y + t * m.fall);
+          const xN = m.x + Math.sin(t * m.freq + m.phase) * (m.sway / W);
+          const alpha = weight * (0.62 + 0.32 * Math.sin(t * 1.1 + m.phase));
+          if (alpha < 0.05) continue;
+          ctx.globalAlpha = Math.min(0.96, alpha);
+          ctx.fillStyle = cssRgb(color);
+          ctx.fillRect(Math.round(xN * W), Math.round(yN * H), m.size, m.size);
+          if (m.tone === 2 && !reduced) {
+            ctx.globalAlpha = Math.min(0.4, alpha * 0.5);
+            ctx.fillRect(Math.round(xN * W) + 1, Math.round(yN * H) - 1, 1, 1);
+          }
+        } else {
+          // Pétalos de primavera.
+          const yN = wrapMotion(m.y + t * m.fall);
+          const xN = m.x + Math.sin(t * m.freq * 1.5 + m.phase) * (m.sway / W);
+          const open = Math.sin(t * m.freq * 2.1 + m.phase) > 0;
+          ctx.globalAlpha = Math.min(1, weight * 0.88);
+          ctx.fillStyle = cssRgb(color);
+          ctx.fillRect(Math.round(xN * W), Math.round(yN * H), open ? 2 : 1, open ? 1 : 2);
+        }
+      }
+    }
+    ctx.restore();
+
+    // Aparición suave al entrar al capítulo.
+    const reveal = reduced ? 1 : Math.min(1, Math.max(0, (time - 0.05) / 0.85));
+    if (reveal < 1) {
+      ctx.fillStyle = `rgba(0,0,0,${(1 - reveal).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    const screen = this.ctx;
+    screen.globalAlpha = 1;
+    screen.globalCompositeOperation = 'source-over';
+    screen.imageSmoothingEnabled = false;
+    screen.drawImage(this.low, 0, 0, W, H, 0, 0, W * this.scale, H * this.scale);
+  }
+
+  private drawSwing(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    rope: readonly RGB[],
+    seat: readonly RGB[],
+  ): void {
+    const L = this.layout;
+    const angle = 0.052 * Math.sin(time * 1.05) + 0.016 * Math.sin(time * 2.25 + 0.8);
+    const sinA = Math.sin(angle);
+    const cosA = Math.cos(angle);
+    const len = L.swingSeatY - L.swingAnchorY;
+    const topSpread = L.swingSeatW * 0.3;
+    const bottomSpread = L.swingSeatW * 0.36;
+    const ax = L.swingX;
+    const ay = L.swingAnchorY;
+    const midX = ax + sinA * len;
+    const midY = ay + cosA * len;
+    const dirX = cosA;
+    const dirY = -sinA;
+
+    const topLx = ax - topSpread;
+    const topRx = ax + topSpread;
+    const botLx = midX - dirX * bottomSpread;
+    const botLy = midY - dirY * bottomSpread;
+    const botRx = midX + dirX * bottomSpread;
+    const botRy = midY + dirY * bottomSpread;
+
+    const lit = cssRgb(rope[0] ?? [220, 200, 140]);
+    const dim = cssRgb(rope[1] ?? [170, 150, 100]);
+    drawLine1px(ctx, topLx, ay, botLx, botLy, lit, dim);
+    drawLine1px(ctx, topRx, ay, botRx, botRy, lit, dim);
+
+    // Tablón: quad con grosor, cara superior iluminada y canto en sombra.
+    const half = L.swingSeatW * 0.5;
+    const thick = Math.max(2, Math.round(L.H * 0.014));
+    const halfT = thick * 0.5;
+    const pX = dirX;
+    const pY = dirY;
+    const dX = sinA;
+    const dY = cosA;
+    const corner = (along: number, across: number): [number, number] => [
+      midX + pX * along + dX * across,
+      midY + pY * along + dY * across,
+    ];
+    const body: [number, number][] = [
+      corner(-half, -halfT),
+      corner(half, -halfT),
+      corner(half, halfT),
+      corner(-half, halfT),
+    ];
+    fillQuad(ctx, body, cssRgb(seat[1] ?? [130, 90, 50]));
+    const top: [number, number][] = [
+      corner(-half, -halfT),
+      corner(half, -halfT),
+      corner(half, -halfT * 0.2),
+      corner(-half, -halfT * 0.2),
+    ];
+    fillQuad(ctx, top, cssRgb(seat[0] ?? [180, 130, 70]));
+    const bottom: [number, number][] = [
+      corner(-half, halfT * 0.35),
+      corner(half, halfT * 0.35),
+      corner(half, halfT),
+      corner(-half, halfT),
+    ];
+    fillQuad(ctx, bottom, cssRgb(seat[2] ?? [80, 55, 30]));
+
+    // Nudos donde las cuerdas abrazan el tablón.
+    ctx.fillStyle = lit;
+    ctx.fillRect(Math.round(botLx) - 1, Math.round(botLy) - 1, 2, 2);
+    ctx.fillRect(Math.round(botRx) - 1, Math.round(botRy) - 1, 2, 2);
   }
 }
+
+export { SUMMER };

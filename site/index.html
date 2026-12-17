@@ -3,343 +3,277 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content="#070b14" />
+    <meta name="theme-color" content="#05070c" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./favicon.svg" />
-    <meta
-      name="description"
-      content="Solaz — una experiencia hecha a mano, con código y cariño, para Mariana."
-    />
-    <meta property="og:title" content="SOLAZ — para Mariana" />
-    <meta
-      property="og:description"
-      content="Hay lugares que se quedan con uno. Este es el nuestro."
-    />
-    <meta property="og:image" content="./images/lake-night-1600.jpg" />
+    <meta name="description" content="SOLAZ — dos orillas. Un lago nocturno y una bahía al atardecer." />
+    <meta property="og:title" content="SOLAZ — dos orillas" />
+    <meta property="og:description" content="Un lago nocturno y una bahía al atardecer." />
     <meta property="og:type" content="website" />
-    <title>SOLAZ — para Mariana</title>
+    <title>SOLAZ — dos orillas</title>
   </head>
   <body>
-    <main id="app" aria-live="polite">
-      <!-- Escenas WebGL -->
-      <canvas id="lake-canvas" class="scene-canvas" aria-hidden="true"></canvas>
-      <canvas id="heart-canvas" class="scene-canvas" aria-hidden="true"></canvas>
-      <canvas id="sunflower-canvas" class="scene-canvas" aria-hidden="true"></canvas>
+    <!-- Isla de música (Dynamic Island en pixel-art) -->
+    <div id="island-root"></div>
 
-      <!-- Capa de primer plano del lago: muelle, nosotros, farol -->
-      <div id="lake-foreground" class="lake-foreground" aria-hidden="true">
-        <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" role="presentation">
-          <defs>
-            <linearGradient id="dockGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#1b120f" />
-              <stop offset="0.55" stop-color="#100b0a" />
-              <stop offset="1" stop-color="#060507" />
-            </linearGradient>
-            <radialGradient id="lanternGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0" stop-color="#ffd98a" stop-opacity="0.8" />
-              <stop offset="0.25" stop-color="#f5b82e" stop-opacity="0.3" />
-              <stop offset="1" stop-color="#f5b82e" stop-opacity="0" />
-            </radialGradient>
-            <radialGradient id="warmPool" cx="50%" cy="50%" r="50%">
-              <stop offset="0" stop-color="#f5b82e" stop-opacity="0.16" />
-              <stop offset="1" stop-color="#f5b82e" stop-opacity="0" />
-            </radialGradient>
-            <linearGradient id="rimLight" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#f5b82e" stop-opacity="0" />
-              <stop offset="0.7" stop-color="#f5b82e" stop-opacity="0.28" />
-              <stop offset="1" stop-color="#ffd870" stop-opacity="0.55" />
-            </linearGradient>
-            <filter id="softGlow" x="-80%" y="-80%" width="260%" height="260%">
-              <feGaussianBlur stdDeviation="9" />
-            </filter>
-            <filter id="tinyGlow" x="-120%" y="-120%" width="340%" height="340%">
-              <feGaussianBlur stdDeviation="2.2" />
-            </filter>
-          </defs>
+    <!-- Riel de capítulos -->
+    <nav id="chapter-rail" class="rail" aria-label="Capítulos"></nav>
 
-          <!-- resplandor cálido sobre el muelle -->
-          <ellipse cx="965" cy="770" rx="220" ry="60" fill="url(#warmPool)" />
+    <main id="app">
+      <!-- 00 · Portada -->
+      <section id="ch-cover" class="chapter chapter--cover" data-chapter="cover">
+        <canvas id="cover-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--cover" aria-hidden="true"></div>
+        <div class="chapter__ui cover">
+          <p class="kicker" id="cover-kicker"></p>
+          <h1 class="cover__title" id="cover-title">SOLAZ</h1>
+          <p class="cover__subtitle" id="cover-subtitle">dos orillas</p>
+          <div class="cover__rule" aria-hidden="true"></div>
+          <button id="enter-btn" class="pixel-btn pixel-btn--primary" type="button">
+            <span id="enter-label">Entrar</span>
+          </button>
+        </div>
+      </section>
 
-          <!-- muelle -->
-          <path d="M0 900 L0 752 L1600 752 L1600 900 Z" fill="url(#dockGradient)" />
-          <path d="M0 752 L1600 752" stroke="#3a2a22" stroke-width="2" opacity="0.7" />
-          <g stroke="#3d2b24" stroke-opacity="0.35" stroke-width="2">
-            <path d="M0 778 L1600 778" />
-            <path d="M0 806 L1600 806" />
-            <path d="M0 838 L1600 838" />
-            <path d="M0 874 L1600 874" />
-          </g>
-          <g stroke="#050407" stroke-opacity="0.6" stroke-width="3">
-            <path d="M210 752 L190 900" />
-            <path d="M470 752 L455 900" />
-            <path d="M730 752 L722 900" />
-            <path d="M1000 752 L1008 900" />
-            <path d="M1270 752 L1288 900" />
-            <path d="M1510 752 L1530 900" />
-          </g>
+      <!-- 01 · Intro -->
+      <section id="ch-intro" class="chapter chapter--intro" data-chapter="intro" hidden>
+        <canvas id="intro-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__ui intro-ui">
+          <p class="intro__prompt" id="intro-prompt"></p>
+          <button id="intro-skip" class="ghost-btn" type="button">
+            <span id="intro-skip-label"></span>
+          </button>
+        </div>
+      </section>
 
-          <!-- sombra de los dos -->
-          <ellipse cx="820" cy="760" rx="135" ry="16" fill="#000" opacity="0.65" />
-
-          <!-- nosotros, sentados de espaldas -->
-          <g>
-            <!-- Roberto -->
-            <path
-              d="M716 762 C716 724 738 706 776 706 C812 706 836 724 838 762 Z"
-              fill="#04060b"
-            />
-            <rect x="762" y="690" width="30" height="26" rx="12" fill="#04060b" />
-            <circle cx="776" cy="675" r="34" fill="#04060b" />
-            <path
-              d="M808 704 C824 708 834 720 838 742"
-              fill="none"
-              stroke="url(#rimLight)"
-              stroke-width="3"
-              stroke-linecap="round"
-              opacity="0.8"
-            />
-
-            <!-- Mariana, recostada hacia él -->
-            <path
-              d="M812 762 C812 728 832 708 860 708 C892 708 912 728 916 762 Z"
-              fill="#04060b"
-            />
-            <path
-              d="M828 690 C828 664 842 650 862 650 C884 650 896 666 892 692 C884 682 874 676 860 676 C844 676 834 680 828 690 Z"
-              fill="#04060b"
-            />
-            <circle cx="858" cy="668" r="31" fill="#04060b" />
-            <!-- cabello recogido -->
-            <circle cx="886" cy="651" r="14" fill="#04060b" />
-            <path
-              d="M892 676 C902 690 906 710 904 732"
-              fill="none"
-              stroke="url(#rimLight)"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              opacity="0.75"
-            />
-            <path
-              d="M826 706 C838 696 848 692 860 692"
-              fill="none"
-              stroke="rgba(245,184,46,.18)"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </g>
-
-          <!-- pequeño corazón que late entre los dos -->
-          <g id="dock-heart" transform="translate(816 632)">
-            <path
-              d="M0 8 C-14 -2 -18 -12 -8 -17 C-2 -20 0 -14 0 -10 C0 -14 2 -20 8 -17 C18 -12 14 -2 0 8 Z"
-              fill="#f5b82e"
-              opacity="0.85"
-              filter="url(#tinyGlow)"
-            />
-            <path
-              d="M0 8 C-14 -2 -18 -12 -8 -17 C-2 -20 0 -14 0 -10 C0 -14 2 -20 8 -17 C18 -12 14 -2 0 8 Z"
-              fill="#ffd870"
-              opacity="0.9"
-            />
-          </g>
-
-          <!-- farol -->
-          <g>
-            <path d="M968 760 L968 690" stroke="#241a14" stroke-width="5" />
-            <circle cx="968" cy="684" r="78" fill="url(#lanternGlow)" filter="url(#softGlow)" />
-            <circle cx="968" cy="684" r="13" fill="#ffd870" opacity="0.9" />
-            <circle cx="968" cy="684" r="26" fill="url(#lanternGlow)" opacity="0.8" />
-          </g>
-
-          <!-- pequeño girasol junto al muelle -->
-          <g transform="translate(680 760) scale(0.9)" opacity="0.92">
-            <path d="M0 0 C2 -22 -4 -44 -2 -62" fill="none" stroke="#2c3a24" stroke-width="3.5" />
-            <path d="M-2 -30 C-16 -38 -24 -34 -26 -28 C-18 -24 -8 -24 -2 -30 Z" fill="#33452a" />
-            <path d="M-1 -44 C10 -52 18 -48 20 -42 C13 -38 4 -38 -1 -44 Z" fill="#33452a" />
-            <g transform="translate(-2 -70)">
-              <g fill="#f5b82e">
-                <ellipse cx="0" cy="-14" rx="4" ry="12" />
-                <ellipse cx="0" cy="14" rx="4" ry="12" />
-                <ellipse cx="-14" cy="0" rx="12" ry="4" />
-                <ellipse cx="14" cy="0" rx="12" ry="4" />
-                <ellipse cx="-10" cy="-10" rx="4" ry="11" transform="rotate(45)" />
-                <ellipse cx="10" cy="-10" rx="4" ry="11" transform="rotate(-45)" />
-                <ellipse cx="-10" cy="10" rx="4" ry="11" transform="rotate(-45)" />
-                <ellipse cx="10" cy="10" rx="4" ry="11" transform="rotate(45)" />
-              </g>
-              <circle cx="0" cy="0" r="9" fill="#2a1b0f" />
-              <circle cx="0" cy="0" r="4.5" fill="#f5b82e" opacity="0.55" />
-            </g>
-          </g>
-        </svg>
-      </div>
-
-      <!-- Introducción: llamada entrante -->
-      <section id="intro" class="screen intro">
-        <div class="intro__grid" aria-hidden="true"></div>
-        <div class="intro__inner">
-          <div class="call-orbit" aria-hidden="true">
-            <span class="call-orbit__ring call-orbit__ring--1"></span>
-            <span class="call-orbit__ring call-orbit__ring--2"></span>
-            <span class="call-orbit__ring call-orbit__ring--3"></span>
-            <span class="call-orbit__dot"></span>
-            <span class="call-orbit__flower">✳</span>
+      <!-- 02 · Avatar -->
+      <section id="ch-avatar" class="chapter chapter--panel" data-chapter="avatar" hidden>
+        <div class="chapter__backdrop chapter__backdrop--avatar" aria-hidden="true"></div>
+        <div class="chapter__ui panel-ui">
+          <header class="chapter__head">
+            <p class="kicker">02</p>
+            <h2 class="chapter__title" id="avatar-title"></h2>
+            <p class="chapter__hint" id="avatar-hint"></p>
+          </header>
+          <div class="avatar-layout">
+            <div class="avatar-preview card">
+              <canvas id="avatar-canvas" width="144" height="168" aria-label="Vista previa de Mariana"></canvas>
+              <p class="avatar-preview__name" id="avatar-preview-name"></p>
+            </div>
+            <div class="avatar-controls card" id="avatar-controls"></div>
           </div>
-          <p class="kicker intro__kicker" id="intro-kicker">LLAMADA ENTRANTE</p>
-          <h1 class="intro__title" id="intro-title">¿Aló?</h1>
-          <p class="intro__caller" id="intro-caller">ROBERTO RICO</p>
-          <p class="intro__waiting" id="intro-waiting" aria-live="polite"></p>
-          <button class="btn btn--primary" id="answer" type="button">contestar</button>
-          <p class="intro__hint" id="intro-hint">o pulsa cualquier tecla</p>
-        </div>
-        <p class="intro__foot">SOLAZ · una experiencia para Mariana</p>
-      </section>
-
-      <!-- Título + arranque -->
-      <section id="title-screen" class="screen title-screen" hidden>
-        <div class="title-screen__glow" aria-hidden="true"></div>
-        <div class="title-screen__inner">
-          <p class="kicker" id="title-kicker">PROYECTO · SOLAZ</p>
-          <h1 class="title" id="title-word">SOLAZ</h1>
-          <div class="title__rule" aria-hidden="true"></div>
-          <p class="title__sub" id="title-sub">para Mariana · desde el 13 · 09 · 2026</p>
-          <div class="boot" id="boot" aria-live="polite"></div>
-          <p class="title__enter" id="enter-hint" hidden></p>
+          <div class="chapter__actions">
+            <button id="avatar-random" class="ghost-btn" type="button"></button>
+            <button id="avatar-done" class="pixel-btn pixel-btn--primary" type="button"></button>
+          </div>
         </div>
       </section>
 
-      <!-- UI del capítulo del lago -->
-      <section id="lake-ui" class="chapter-ui" hidden>
-        <header class="chapter-top">
-          <span class="chapter-kicker" id="lake-kicker">01 — SOLAZ</span>
-          <span class="chapter-date">13 · 09 · 2026</span>
-        </header>
-        <div class="lake-copy">
-          <p class="serif-line" id="lake-line"></p>
-          <p class="lake-copy__sub" id="lake-sub"></p>
-        </div>
-        <footer class="chapter-bottom">
-          <p class="hint" id="lake-hint"></p>
-          <button class="btn btn--arrow" id="lake-continue" type="button">
-            continuar <span aria-hidden="true">→</span>
-          </button>
-        </footer>
-      </section>
-
-      <!-- UI del capítulo del corazón -->
-      <section id="heart-ui" class="chapter-ui" hidden>
-        <header class="chapter-top">
-          <span class="chapter-kicker" id="heart-kicker">02 — LATIDO</span>
-          <span class="chapter-date">M &amp; R</span>
-        </header>
-        <div class="heart-copy">
-          <p class="serif-line" id="heart-line"></p>
-        </div>
-        <div class="heart-counter" aria-live="polite">
-          <div class="heart-counter__number" id="heart-days">93</div>
-          <div class="heart-counter__label" id="heart-days-label">días desde el 13 de septiembre</div>
-          <div class="heart-counter__sub" id="heart-sub">y los que faltan.</div>
-        </div>
-        <footer class="chapter-bottom">
-          <p class="hint" id="heart-hint"></p>
-          <button class="btn btn--arrow" id="heart-continue" type="button">
-            continuar <span aria-hidden="true">→</span>
-          </button>
-        </footer>
-      </section>
-
-      <!-- UI del capítulo del girasol -->
-      <section id="sunflower-ui" class="chapter-ui" hidden>
-        <header class="chapter-top">
-          <span class="chapter-kicker" id="sunflower-kicker">03 — GIRASOL</span>
-          <span class="chapter-date">SIEMPRE HACIA TI</span>
-        </header>
-        <div class="sunflower-copy">
-          <p class="serif-line" id="sunflower-line-1"></p>
-          <p class="serif-line serif-line--strong" id="sunflower-line-2"></p>
-          <div class="sunflower-copy__rule" aria-hidden="true"></div>
-        </div>
-        <footer class="chapter-bottom">
-          <p class="hint" id="sunflower-hint"></p>
-          <button class="btn btn--arrow" id="sunflower-continue" type="button">
-            continuar <span aria-hidden="true">→</span>
-          </button>
-        </footer>
-      </section>
-
-      <!-- Carta -->
-      <section id="letter-screen" class="screen letter-screen" hidden>
-        <article class="letter" aria-labelledby="letter-greeting">
-          <p class="kicker letter__kicker" id="letter-kicker">04 — CARTA</p>
-          <h2 class="letter__greeting" id="letter-greeting"></h2>
-          <div class="letter__body" id="letter-body"></div>
-          <p class="letter__ps" id="letter-ps"></p>
-          <p class="letter__signature" id="letter-signature"></p>
-          <p class="letter__date" id="letter-date"></p>
-          <div class="letter__actions">
-            <button class="btn btn--ghost" id="letter-reveal" type="button">mostrar todo</button>
-            <button class="btn btn--arrow" id="letter-continue" type="button">
-              una última cosa <span aria-hidden="true">→</span>
+      <!-- 03 · Lago -->
+      <section id="ch-lake" class="chapter chapter--scene" data-chapter="lake" hidden>
+        <canvas id="lake-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--top" aria-hidden="true"></div>
+        <div class="chapter__ui scene-ui">
+          <header class="chapter__head chapter__head--scene">
+            <p class="kicker">03</p>
+            <h2 class="chapter__title" id="lake-title"></h2>
+            <p class="chapter__hint" id="lake-hint"></p>
+            <p class="scene-count" id="lake-count"></p>
+          </header>
+          <div id="lake-spots" class="hotspots" aria-label="Destellos del lago"></div>
+          <div id="lake-calm" class="hold-card card" hidden>
+            <p class="hold-card__text" id="lake-calm-text"></p>
+            <button id="lake-hold" class="hold-btn" type="button">
+              <span class="hold-btn__fill" id="lake-hold-fill" aria-hidden="true"></span>
+              <span class="hold-btn__label" id="lake-hold-label"></span>
             </button>
+            <p class="hold-card__done" id="lake-calm-done" hidden></p>
           </div>
-        </article>
-      </section>
-
-      <!-- Final: QR -->
-      <section id="final-screen" class="screen final-screen" hidden>
-        <div class="final-card" aria-labelledby="final-title">
-          <p class="kicker final-card__kicker" id="final-kicker">05 — PARA TI</p>
-          <h2 class="final-card__title" id="final-title"></h2>
-          <div class="final-card__qr" id="qr"></div>
-          <p class="final-card__caption" id="final-caption"></p>
-          <p class="final-card__url" id="final-url"></p>
-          <p class="final-card__sign" id="final-sign"></p>
-          <div class="final-card__actions">
-            <button class="btn btn--ghost" id="final-copy" type="button">copiar link</button>
-            <button class="btn btn--ghost" id="final-replay" type="button">volver a verlo</button>
-            <button class="btn btn--ghost" id="final-credits" type="button">créditos</button>
+          <div class="chapter__foot">
+            <button id="lake-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
           </div>
         </div>
-        <p class="final-foot">hecho a mano · con código y cariño</p>
       </section>
 
-      <!-- Controles globales -->
-      <div class="audio-ui" id="audio-ui" hidden>
-        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Silenciar música" aria-pressed="false">
-          <span class="audio-toggle__note" aria-hidden="true">♪</span>
-          <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        </button>
-        <div class="audio-label">
-          <span id="song-title">So Fine</span>
-          <span id="song-artist">Mint Condition</span>
+      <!-- 04 · Costa -->
+      <section id="ch-coast" class="chapter chapter--scene" data-chapter="coast" hidden>
+        <canvas id="coast-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div id="coast-drag" class="coast-drag" aria-hidden="true"></div>
+        <div class="chapter__shade chapter__shade--top" aria-hidden="true"></div>
+        <div class="chapter__ui scene-ui">
+          <header class="chapter__head chapter__head--scene">
+            <p class="kicker">04</p>
+            <h2 class="chapter__title" id="coast-title"></h2>
+            <p class="chapter__hint" id="coast-hint"></p>
+          </header>
+          <div class="coast-track card">
+            <div class="coast-track__ends">
+              <span id="coast-start"></span>
+              <span id="coast-end"></span>
+            </div>
+            <div class="coast-track__rail" aria-hidden="true">
+              <span class="coast-track__fill" id="coast-fill"></span>
+              <span class="coast-track__thumb" id="coast-thumb"></span>
+            </div>
+            <input
+              id="coast-range"
+              class="coast-range"
+              type="range"
+              min="0"
+              max="1000"
+              value="0"
+              step="1"
+              aria-label="Hilo de luz entre el lago y Taganga"
+            />
+            <div class="coast-waypoints" id="coast-waypoints"></div>
+          </div>
+          <div class="chapter__foot">
+            <button id="coast-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <button class="skip" id="skip" type="button" hidden>saltar <span aria-hidden="true">→</span></button>
-
-      <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
-      <div class="grain" id="grain" aria-hidden="true"></div>
-      <div class="vignette" aria-hidden="true"></div>
-      <div class="veil" id="veil" aria-hidden="true">
-        <div class="veil__label" id="veil-label"></div>
-      </div>
-
-      <!-- Modales / avisos -->
-      <div class="modal" id="credits-modal" hidden>
-        <div class="modal__panel" role="dialog" aria-modal="true" aria-labelledby="credits-title">
-          <p class="kicker">CRÉDITOS</p>
-          <h2 id="credits-title">Hecho con cariño</h2>
-          <div class="modal__body" id="credits-body"></div>
-          <button class="btn btn--ghost" id="credits-close" type="button">cerrar</button>
+      <!-- 05 · Taganga -->
+      <section id="ch-taganga" class="chapter chapter--scene" data-chapter="taganga" hidden>
+        <canvas id="taganga-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--top" aria-hidden="true"></div>
+        <div class="chapter__ui scene-ui">
+          <header class="chapter__head chapter__head--scene">
+            <p class="kicker">05</p>
+            <h2 class="chapter__title" id="taganga-title"></h2>
+            <p class="chapter__hint" id="taganga-hint"></p>
+            <p class="scene-count" id="taganga-count"></p>
+          </header>
+          <div id="taganga-spots" class="hotspots" aria-label="Rincones de Taganga"></div>
+          <div class="chapter__foot">
+            <button id="taganga-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
+          </div>
         </div>
-      </div>
-      <div class="toast" id="toast" role="status" hidden></div>
-      <p class="sr-only">
-        SOLAZ es una experiencia interactiva para Mariana. Incluye una llamada entrante, una escena
-        nocturna del lago, un corazón de partículas, un girasol tridimensional y una carta final.
-      </p>
+      </section>
+
+      <!-- 06 · Conchas -->
+      <section id="ch-shells" class="chapter chapter--panel" data-chapter="shells" hidden>
+        <canvas id="shells-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--panel" aria-hidden="true"></div>
+        <div class="chapter__ui panel-ui">
+          <header class="chapter__head">
+            <p class="kicker">06</p>
+            <h2 class="chapter__title" id="shells-title"></h2>
+            <p class="chapter__hint" id="shells-hint"></p>
+          </header>
+          <div class="shells-layout">
+            <div class="jar-card card">
+              <div class="jar-head">
+                <span class="jar-label" id="jar-label"></span>
+                <span class="jar-count" id="jar-count">0 / 12</span>
+              </div>
+              <div class="jar" id="jar" aria-hidden="true">
+                <div class="jar__neck"></div>
+                <div class="jar__body" id="jar-body"></div>
+              </div>
+              <p class="jar-golden" id="jar-golden" hidden></p>
+            </div>
+            <div class="shells-main">
+              <div class="shell-grid card" id="shell-grid" aria-label="Conchas de la playa"></div>
+              <div class="obby-card card" id="obby-card">
+                <div class="obby-card__art">
+                  <canvas id="obby-canvas" class="obby-canvas" aria-hidden="true"></canvas>
+                </div>
+                <div class="obby-card__side">
+                  <p class="obby-card__title" id="obby-title"></p>
+                  <p class="obby-card__hint" id="obby-hint"></p>
+                  <div class="obby-dots" id="obby-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+                  <button id="obby-jump" class="ghost-btn ghost-btn--accent" type="button"></button>
+                  <button id="obby-golden" class="pixel-btn pixel-btn--gold" type="button" hidden></button>
+                  <p class="obby-card__got" id="obby-got" hidden></p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chapter__actions">
+            <button id="shells-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07 · Pulsera -->
+      <section id="ch-bracelet" class="chapter chapter--panel" data-chapter="bracelet" hidden>
+        <canvas id="bracelet-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--panel" aria-hidden="true"></div>
+        <div class="chapter__ui panel-ui">
+          <header class="chapter__head">
+            <p class="kicker">07</p>
+            <h2 class="chapter__title" id="bracelet-title"></h2>
+            <p class="chapter__hint" id="bracelet-hint"></p>
+          </header>
+          <div class="bracelet-layout">
+            <div class="bracelet-preview card">
+              <canvas id="bracelet-preview" aria-label="Vista previa de la pulsera"></canvas>
+              <p class="bracelet-preview__status" id="bracelet-status"></p>
+            </div>
+            <div class="bracelet-controls">
+              <div class="bracelet-group card">
+                <p class="group-label" id="bracelet-shells-label"></p>
+                <div class="chip-grid" id="bracelet-shells"></div>
+              </div>
+              <div class="bracelet-group card">
+                <p class="group-label" id="bracelet-threads-label"></p>
+                <div class="chip-row" id="bracelet-threads"></div>
+              </div>
+              <div class="bracelet-group card">
+                <p class="group-label" id="bracelet-charms-label"></p>
+                <div class="chip-row" id="bracelet-charms"></div>
+              </div>
+            </div>
+          </div>
+          <div class="chapter__actions">
+            <button id="bracelet-knot" class="pixel-btn pixel-btn--primary" type="button" disabled></button>
+            <button id="bracelet-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08 · Atardecer -->
+      <section id="ch-sunset" class="chapter chapter--scene" data-chapter="sunset" hidden>
+        <canvas id="sunset-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--top" aria-hidden="true"></div>
+        <div class="chapter__ui scene-ui">
+          <header class="chapter__head chapter__head--scene">
+            <p class="kicker">08</p>
+            <h2 class="chapter__title" id="sunset-title"></h2>
+          </header>
+          <div class="sunset-views" id="sunset-views" role="tablist" aria-label="Vistas del atardecer"></div>
+          <p class="sunset-line" id="sunset-line" aria-live="polite"></p>
+          <p class="scene-count" id="sunset-count"></p>
+          <div id="sunset-kiss" class="hold-card card" hidden>
+            <button id="sunset-hold" class="hold-btn hold-btn--warm" type="button">
+              <span class="hold-btn__fill" id="sunset-hold-fill" aria-hidden="true"></span>
+              <span class="hold-btn__label" id="sunset-hold-label"></span>
+            </button>
+            <p class="hold-card__done" id="sunset-kiss-done" hidden></p>
+          </div>
+          <div class="chapter__foot">
+            <button id="sunset-next" class="pixel-btn pixel-btn--primary next-btn" type="button" hidden></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 09 · Cierre -->
+      <section id="ch-closing" class="chapter chapter--closing" data-chapter="closing" hidden>
+        <canvas id="closing-canvas" class="chapter__canvas" aria-hidden="true"></canvas>
+        <div class="chapter__shade chapter__shade--closing" aria-hidden="true"></div>
+        <div class="chapter__ui closing">
+          <p class="closing__title" id="closing-title"></p>
+          <p class="closing__line" id="closing-line"></p>
+          <button id="replay-btn" class="pixel-btn pixel-btn--ghost" type="button"></button>
+        </div>
+      </section>
     </main>
+
+    <div id="status" class="sr-only" role="status" aria-live="polite"></div>
+    <noscript>
+      <p class="noscript">SOLAZ necesita JavaScript para dibujar el lago y la bahía.</p>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

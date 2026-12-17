@@ -318,7 +318,10 @@
 <a name='L242'></a><a href='#L242'>242</a>
 <a name='L243'></a><a href='#L243'>243</a>
 <a name='L244'></a><a href='#L244'>244</a>
-<a name='L245'></a><a href='#L245'>245</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<a name='L245'></a><a href='#L245'>245</a>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -562,248 +565,251 @@
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">/**
- * SOLAZ — fuente única de verdad.
+ * SOLAZ — dos orillas. Fuente única de verdad.
  *
- * Todo el texto, las fechas y los ajustes que Roberto puede querer cambiar
- * viven aquí. El resto del código solo lee de este archivo.
- *
- * Para editar la carta: busca `letter.body` más abajo.
- * Para cambiar el destino del QR: busca `final.qrTarget`.
- * Para cambiar la canción: reemplaza `public/audio/so-fine.mp3` y ajusta `song`.
+ * Casi todo es imagen; aquí solo viven los textos mínimos, los ids que
+ * comparten las escenas y la configuración de la playlist y del QR futuro.
  */
 &nbsp;
-export interface ChapterCopy {
-  kicker: string;
-  meta: string;
-  hint: string;
-  continueLabel: string;
+import type { PlaylistTrack } from './lib/playlist';
+&nbsp;
+export interface SpotText {
+  readonly id: string;
+  readonly label: string;
+  readonly note: string;
 }
 &nbsp;
 export interface Content {
   readonly meta: {
     readonly title: string;
     readonly subtitle: string;
-    readonly description: string;
-    readonly startDate: string;
-    readonly startDateLabel: string;
-    readonly timezone: string;
-  };
-  readonly people: {
     readonly her: string;
-    readonly him: string;
-    readonly himFull: string;
-    readonly initials: string;
-  };
-  readonly song: {
-    readonly title: string;
-    readonly artist: string;
-    readonly src: string;
-    readonly volume: number;
-    readonly loop: boolean;
+    readonly description: string;
   };
   readonly intro: {
-    readonly kicker: string;
+    readonly autoAnswerMs: number;
+    readonly prompt: string;
+    readonly skip: string;
+  };
+  readonly avatar: {
     readonly title: string;
-    readonly caller: string;
-    readonly waitingLines: readonly string[];
-    readonly answerLabel: string;
     readonly hint: string;
-    readonly foot: string;
+    readonly random: string;
+    readonly done: string;
   };
-  readonly title: {
-    readonly kicker: string;
-    readonly word: string;
-    readonly subtitle: string;
-    readonly bootLines: readonly string[];
-    readonly enterHint: string;
-  };
-  readonly lake: ChapterCopy &amp; {
-    readonly line: string;
-    readonly lineSecondary: string;
-    readonly photo: string;
-    readonly photoAlt: string;
-  };
-  readonly heart: ChapterCopy &amp; {
-    readonly line: string;
-    readonly daysLabel: string;
-    readonly daysSub: string;
-    readonly daysFuture: string;
-  };
-  readonly sunflower: ChapterCopy &amp; {
-    readonly line1: string;
-    readonly line2: string;
-  };
-  readonly letter: {
-    readonly kicker: string;
-    readonly greeting: string;
-    readonly body: readonly string[];
-    readonly ps: string;
-    readonly signature: string;
-    readonly date: string;
-    readonly revealLabel: string;
-    readonly continueLabel: string;
-  };
-  readonly final: {
-    readonly kicker: string;
+  readonly lake: {
     readonly title: string;
-    readonly caption: string;
-    /**
-     * 'self' usa la URL actual (recomendado: así el QR siempre apunta al
-     * mismo lugar donde está publicado). También acepta una URL absoluta.
-     */
-    readonly qrTarget: string;
-    readonly showUrl: boolean;
-    readonly sign: string;
-    readonly copyLabel: string;
-    readonly copiedLabel: string;
-    readonly replayLabel: string;
-    readonly creditsLabel: string;
-    readonly foot: string;
+    readonly hint: string;
+    readonly holdMs: number;
+    readonly calm: string;
+    readonly calmCta: string;
+    readonly spots: readonly SpotText[];
   };
-  readonly credits: {
+  readonly coast: {
     readonly title: string;
-    readonly lines: readonly string[];
-    readonly closeLabel: string;
+    readonly hint: string;
+    readonly startLabel: string;
+    readonly endLabel: string;
+    readonly waypoints: readonly { readonly id: string; readonly label: string }[];
   };
-  readonly easterEgg: {
-    readonly word: string;
-    readonly toast: string;
+  readonly taganga: {
+    readonly title: string;
+    readonly hint: string;
+    readonly spots: readonly SpotText[];
+  };
+  readonly shells: {
+    readonly title: string;
+    readonly hint: string;
+    readonly jarSize: number;
+    readonly common: number;
+    readonly special: number;
+    readonly goldenOptional: boolean;
+    readonly goldenHint: string;
+  };
+  readonly bracelet: {
+    readonly title: string;
+    readonly hint: string;
+    readonly size: number;
+    readonly threads: number;
+    readonly charms: number;
+    readonly cta: string;
+    readonly thread: string;
+    readonly charm: string;
+  };
+  readonly obby: {
+    readonly title: string;
+    readonly jump: string;
+    readonly take: string;
+  };
+  readonly sunset: {
+    readonly title: string;
+    readonly holdMs: number;
+    readonly hold: string;
+    readonly views: readonly { readonly id: string; readonly label: string; readonly line: string }[];
+  };
+  readonly closing: {
+    readonly title: string;
+    readonly line: string;
+  };
+  readonly playlist: {
+    readonly title: string;
+    readonly hint: string;
+    readonly upcomingSlots: number;
+    readonly upcomingLabel: string;
+    readonly tracks: readonly PlaylistTrack[];
+  };
+  readonly qr: {
+    readonly url: string;
+    readonly label: string;
+    readonly pending: string;
+  };
+  readonly ui: {
+    readonly play: string;
+    readonly pause: string;
+    readonly mute: string;
+    readonly unmute: string;
+    readonly next: string;
+    readonly prev: string;
+    readonly replay: string;
+    readonly continue: string;
   };
 }
 &nbsp;
 export const content: Content = {
   meta: {
     title: 'SOLAZ',
-    subtitle: 'para Mariana · desde el 13 · 09 · 2026',
-    description: 'Hay lugares que se quedan con uno. Este es el nuestro.',
-    startDate: '2026-09-13',
-    startDateLabel: '13 · 09 · 2026',
-    timezone: 'America/Bogota',
-  },
-&nbsp;
-  people: {
+    subtitle: 'dos orillas',
     her: 'Mariana',
-    him: 'Roberto',
-    himFull: 'Roberto Rico',
-    initials: 'M &amp; R',
-  },
-&nbsp;
-  song: {
-    title: 'So Fine',
-    artist: 'Mint Condition',
-    src: 'audio/so-fine.mp3',
-    volume: 0.55,
-    loop: true,
+    description: 'Un lago y una bahía.',
   },
 &nbsp;
   intro: {
-    kicker: 'LLAMADA ENTRANTE',
-    title: '¿Aló?',
-    caller: 'ROBERTO RICO',
-    waitingLines: [
-      '¿me escuchas?',
-      'soy yo.',
-      'contesta, mi amor.',
-      'es importante.',
-      'aló…',
-    ],
-    answerLabel: 'contestar',
-    hint: 'o pulsa cualquier tecla',
-    foot: 'SOLAZ · una experiencia para Mariana',
+    autoAnswerMs: 6800,
+    prompt: 'Una llamada que se contesta sola.',
+    skip: 'Entrar',
   },
 &nbsp;
-  title: {
-    kicker: 'PROYECTO · SOLAZ',
-    word: 'SOLAZ',
-    subtitle: 'para Mariana · desde el 13 · 09 · 2026',
-    bootLines: [
-      '&gt; abriendo un lugar que solo existe para ti',
-      '&gt; cargando noches, agua y un girasol',
-      '&gt; reproduciendo: So Fine — Mint Condition',
-      '&gt; listo. respira.',
-    ],
-    enterHint: 'haz clic para entrar',
+  avatar: {
+    title: 'Mariana',
+    hint: 'Elige pelo, ropa y detalle.',
+    random: 'Al azar',
+    done: 'Listo',
   },
 &nbsp;
   lake: {
-    kicker: '01 — SOLAZ',
-    meta: '13 · 09 · 2026',
-    line: 'Hay lugares que se quedan con uno.\nEste es el nuestro.',
-    lineSecondary: 'Aquí el tiempo se sienta a esperar contigo.',
-    hint: 'mueve el cursor · el lago responde',
-    continueLabel: 'continuar',
-    photo: 'images/lake-night.jpg',
-    photoAlt: 'El lago de noche, con las luces reflejadas en el agua.',
-  },
-&nbsp;
-  heart: {
-    kicker: '02 — LATIDO',
-    meta: 'M · R',
-    line: 'Todos estos días no caben en un número.',
-    daysLabel: 'días desde el 13 de septiembre',
-    daysSub: 'y los que faltan.',
-    daysFuture: 'cada punto es una vez que pensé en ti',
-    hint: 'haz clic · el corazón late contigo',
-    continueLabel: 'continuar',
-  },
-&nbsp;
-  sunflower: {
-    kicker: '03 — GIRASOL',
-    meta: 'SIEMPRE HACIA TI',
-    line1: 'Los girasoles tienen una sola idea.',
-    line2: 'Yo también.',
-    hint: 'pasa el cursor sobre la flor',
-    continueLabel: 'continuar',
-  },
-&nbsp;
-  letter: {
-    kicker: '04 — CARTA',
-    greeting: 'Mariana,',
-    body: [
-      'No sé bien cómo se empieza una carta que lleva meses escribiéndose sola. Quizá así: aló. Porque sé que si te llamo y digo esa palabra, del otro lado vas a sonreír antes de responder.',
-      'Hay una banca frente al lago donde el tiempo se comporta distinto. No importa cuántas veces hayamos ido: siempre encontramos una razón para quedarnos un rato más, para hablar más bajito, para no movernos. Ahí, con So Fine de fondo, entendí que la felicidad no hace ruido. Se parece más a estar sentado a tu lado sin necesitar nada más.',
-      'Me gusta cómo ves el mundo. Me gusta que te rías de mis chistes malos y que tengas los tuyos. Me gusta que incluso en los días grises encuentres la manera de hacer que todo pese menos. Contigo aprendí que el descanso también es una forma de amor.',
-      'Este lugar que acabas de recorrer es mi manera de decirte lo que a veces no me sale con palabras. No es un regalo por una fecha. Es un lugar para volver cuando quieras, como volvemos al lago.',
+    title: 'El lago de noche',
+    hint: 'Toca los destellos.',
+    holdMs: 1800,
+    calm: 'El agua está en calma.',
+    calmCta: 'Calmar el agua',
+    spots: [
+      { id: 'casita', label: 'Casita azul', note: 'Sobre el agua' },
+      { id: 'puente', label: 'Puente', note: 'Luces quietas' },
+      { id: 'fuente', label: 'Fuente', note: 'Agua que canta' },
+      { id: 'arbol', label: 'Árbol grande', note: 'Sombra y brisa' },
     ],
-    ps: 'P.D. Si algún día me pierdo, búscame donde huelan los girasoles.',
-    signature: 'Tuyo, Roberto',
-    date: '13 · 09 · 2026 — y todos los días después',
-    revealLabel: 'mostrar todo',
-    continueLabel: 'una última cosa',
   },
 &nbsp;
-  final: {
-    kicker: '05 — PARA TI',
-    title: 'Guarda este lugar.',
-    caption:
-      'Escanea el código y llévalo contigo. O compártelo con quien necesite saber que cosas así todavía pasan.',
-    qrTarget: 'self',
-    showUrl: true,
-    sign: 'SOLAZ · M &amp; R',
-    copyLabel: 'copiar link',
-    copiedLabel: 'link copiado',
-    replayLabel: 'volver a verlo',
-    creditsLabel: 'créditos',
-    foot: 'hecho a mano · con código y cariño',
-  },
-&nbsp;
-  credits: {
-    title: 'Hecho con cariño',
-    lines: [
-      'Una experiencia privada, hecha a mano, sin analytics y sin prisa.',
-      'Código y escenas: Roberto Rico, 2026.',
-      'Fotografía del lago: Roberto Rico.',
-      'Motor 3D: Three.js (licencia MIT). Código QR: qrcode (MIT).',
-      'Tipografías: Instrument Serif (OFL), Departure Mono (MIT) y JetBrains Mono (OFL).',
-      'Música: «So Fine» — Mint Condition. Reproducción privada, sin fines comerciales.',
+  coast: {
+    title: 'Hilo de luz',
+    hint: 'Desliza y sigue la costa.',
+    startLabel: 'Lago',
+    endLabel: 'Taganga',
+    waypoints: [
+      { id: 'campus', label: 'Campus' },
+      { id: 'centro', label: 'Centro' },
+      { id: 'puerto', label: 'Puerto' },
+      { id: 'bahia', label: 'Bahía' },
     ],
-    closeLabel: 'cerrar',
   },
 &nbsp;
-  easterEgg: {
-    word: 'aló',
-    toast: 'aló. te escucho.',
+  taganga: {
+    title: 'Taganga',
+    hint: 'Tres rincones.',
+    spots: [
+      { id: 'malecon', label: 'Malecón', note: 'Lanchas de colores' },
+      { id: 'playa', label: 'Playa', note: 'Arena tibia' },
+      { id: 'cerros', label: 'Cerros', note: 'Viento seco' },
+    ],
+  },
+&nbsp;
+  shells: {
+    title: 'Conchas',
+    hint: 'Toca las conchas para el frasco.',
+    jarSize: 12,
+    common: 9,
+    special: 3,
+    goldenOptional: true,
+    goldenHint: 'Tres saltos entre rocas.',
+  },
+&nbsp;
+  bracelet: {
+    title: 'Pulsera',
+    hint: 'Cinco conchas, hilo y dije.',
+    size: 5,
+    threads: 5,
+    charms: 4,
+    cta: 'Anudar pulsera',
+    thread: 'Hilo',
+    charm: 'Dije',
+  },
+&nbsp;
+  obby: {
+    title: 'La concha dorada',
+    jump: 'Saltar',
+    take: 'Tomar',
+  },
+&nbsp;
+  sunset: {
+    title: 'Atardecer',
+    holdMs: 2600,
+    hold: 'Sostener la mirada',
+    views: [
+      { id: 'mirador', label: 'Mirador', line: 'Todo el azul se vuelve naranja.' },
+      { id: 'playa', label: 'Playa', line: 'La arena guarda la luz.' },
+      { id: 'malecon', label: 'Malecón', line: 'Las lanchas se mecen.' },
+    ],
+  },
+&nbsp;
+  closing: {
+    title: 'Dos orillas',
+    line: 'Una misma luz.',
+  },
+&nbsp;
+  playlist: {
+    title: 'Música',
+    hint: 'Suena solo si lo pides.',
+    upcomingSlots: 3,
+    upcomingLabel: 'Próxima canción',
+    tracks: [
+      {
+        id: 'so-fine',
+        title: 'So Fine',
+        artist: 'Mint Condition',
+        src: 'audio/so-fine.mp3',
+        available: true,
+        mood: 'night',
+      },
+    ],
+  },
+&nbsp;
+  qr: {
+    url: '',
+    label: 'Cápsula del tiempo',
+    pending: 'Muy pronto',
+  },
+&nbsp;
+  ui: {
+    play: 'Reproducir',
+    pause: 'Pausar',
+    mute: 'Silenciar',
+    unmute: 'Activar sonido',
+    next: 'Siguiente',
+    prev: 'Anterior',
+    replay: 'Volver a ver',
+    continue: 'Seguir',
   },
 };
 &nbsp;</pre></td></tr></table></pre>
@@ -813,7 +819,7 @@ export const content: Content = {
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://vitest.dev/" target="_blank" rel="noopener noreferrer">Vitest</a>
-                at 2026-12-16T01:17:53.027Z
+                at 2026-12-17T05:24:34.201Z
             </div>
         <script src="../prettify.js"></script>
         <script>

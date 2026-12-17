@@ -1,17 +1,35 @@
 import * as THREE from 'three';
 
+export interface SongClock {
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly playing: boolean;
+}
+
 export interface SceneContext {
   /** Nivel de audio 0..1, suavizado. */
   getAudioLevel(): number;
   /** Bandas graves/medias/altas 0..1 (opcional). */
   getBands?(): readonly number[];
+  /** Reloj de la canción para escenas que se sincronizan al pulso. */
+  getSongClock?(): SongClock;
+  /** Movimiento reducido. */
+  readonly reducedMotion?: boolean;
+}
+
+/** Interfaz común de todas las escenas (WebGL o Canvas 2D). */
+export interface SceneLike {
+  start(): void;
+  stop(): void;
+  dispose(): void;
+  resize(): void;
 }
 
 /**
  * Base para escenas WebGL: renderer, tamaño, puntero suavizado y bucle.
  * Cada escena se crea la primera vez que se visita y luego se reutiliza.
  */
-export abstract class CanvasScene {
+export abstract class CanvasScene implements SceneLike {
   protected readonly renderer: THREE.WebGLRenderer;
   protected readonly canvas: HTMLCanvasElement;
   protected readonly context: SceneContext;
@@ -39,7 +57,7 @@ export abstract class CanvasScene {
       powerPreference: 'high-performance',
       stencil: false,
     });
-    this.renderer.setClearColor(0x070b14, 1);
+    this.renderer.setClearColor(0x000000, 1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
