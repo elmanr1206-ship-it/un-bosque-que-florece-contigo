@@ -1,0 +1,563 @@
+/* Un bosque que florece contigo · arranque, bucle y gestos.
+   Una sola pantalla viva: fondos por hora × época × clima (paletas.js),
+   reloj y clima (mundo.js), flora/fauna (vida.js), brújula píxel (brujula.js)
+   e isla de música (isla.js) sobre la escena base (arroyo.js, ronda 6). */
+(function () {
+  'use strict';
+  const R = (window.REGALO = window.REGALO || {});
+  const S = window.SOLAZ || {};
+  const W = 384;
+  const H = 216;
+  const FPS = 24;
+  const FRAME_MS = 1000 / FPS;
+  const DAY_MIN = 7.5;
+  const WEATHERS = ['despejado', 'llovizna', 'aguacero', 'niebla', 'rafaga'];
+
+  function clamp(v, a, b) {
+    return v < a ? a : v > b ? b : v;
+  }
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+
+  /* ---------- parámetros de URL (QA y atajos) ---------- */
+  function readParams() {
+    const q = new URLSearchParams(location.search);
+    const num = (k) => {
+      const v = q.get(k);
+      if (v == null || v === '') return null;
+      const n = Number(v);
+      return isFinite(n) ? n : null;
+    };
+    const flag = (k, dflt) => {
+      const v = q.get(k);
+      if (v == null) return dflt;
+      return !(v === '0' || v === 'false' || v === 'no');
+    };
+    const reduceMQ = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const dia = num('dia');
+    const out = {
+      hour: num('hora'),
+      epoch: q.get('epoca'),
+      weather: q.get('clima'),
+      bias: q.get('sesgo'),
+      dayMinutes: dia != null && dia > 0.05 ? dia : DAY_MIN,
+      still: flag('still', false),
+      pinned: flag('pinned', false),
+      reduced: flag('reduced', reduceMQ),
+      fs: flag('fs', true),
+      fade: flag('fade', true),
+    };
+    if (out.epoch && R.mundo.EPOCHS.indexOf(out.epoch) < 0) out.epoch = null;
+    if (out.weather && WEATHERS.indexOf(out.weather) < 0) out.weather = null;
+    if (out.bias !== 'nino' && out.bias !== 'nina' && out.bias !== 'neutro') out.bias = null;
+    if (out.hour != null) out.hour = ((out.hour % 24) + 24) % 24;
+    return out;
+  }
+
+  function boot() {
+    if (!R.paletas || !R.mundo || !R.vida || !R.brujula || !R.isla || !S.ctx2d) return;
+    const cfg = readParams();
+
+    /* ---------- DOM ---------- */
+    const screenCv = document.getElementById('bosque');
+    const velo = document.getElementById('velo');
+    const islaRoot = document.getElementById('isla');
+    const motaCv = document.getElementById('mota');
+    if (!screenCv || !islaRoot) return;
+    const sctx = screenCv.getContext('2d', { alpha: false });
+    const mctx = motaCv ? motaCv.getContext('2d') : null;
+
+    const frame = document.createElement('canvas');
+    frame.width = W;
+    frame.height = H;
+    const fctx = frame.getContext('2d');
+    fctx.imageSmoothingEnabled = false;
+
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    const bctx = bgCanvas.getContext('2d', { willReadFrequently: true });
+    bctx.imageSmoothingEnabled = false;
+
+    /* ---------- escena base + módulos ---------- */
+    const scene = (S.scenes || []).find((s) => s.id === 'arroyo');
+    if (!scene) return;
+    const built = scene.build();
+    R.paletas.init(built.bg);
+    R.vida.init(built);
+    const mundo = R.mundo;
+    mundo.init({
+      dayMinutes: cfg.dayMinutes,
+      bias: cfg.bias || undefined,
+      hour: cfg.hour != null ? cfg.hour : undefined,
+      epoch: cfg.epoch || undefined,
+      weather: cfg.weather || undefined,
+      still: cfg.still,
+      reduced: cfg.reduced,
+      pinned: cfg.pinned,
+    });
+    // con el reloj congelado (still / pinned) asentamos lluvia, niebla, viento y crecida
+    if (cfg.still || cfg.pinned) {
+      for (let i = 0; i < 240; i++) mundo.update(0.05);
+    }
+
+    let islaApi = null;
+    try {
+      islaApi = R.isla.init({ root: islaRoot, scale: 2 });
+    } catch (e) {
+      islaApi = null;
+    }
+    R.brujula.init({});
+
+    /* ---------- encaje en pantalla y escala ---------- */
+    let fit = 1;
+    let artL = 0;
+    let artT = 0;
+    let artW = W;
+    let artH = H;
+    let islaScale = 2;
+    let motaScale = 1;
+    let dpr = 1;
+
+    /* ---------- puntero y mota de luz ---------- */
+    const pointer = { sx: -999, sy: -999, x: -999, y: -999, inside: false, type: 'mouse' };
+    const trail = [];
+    let trailT = 0;
+
+    function drawMota() {
+      if (!mctx) return;
+      mctx.clearRect(0, 0, 17, 17);
+      if (!pointer.inside || pointer.type === 'touch') return;
+      // estela mínima: los últimos fotogramas del cursor
+      for (let i = 0; i < trail.length; i++) {
+        const s = trail[i];
+        const age = trailT - s.t;
+        if (age <= 0 || age > 0.18) continue;
+        const dx = Math.round((s.sx - pointer.sx) / fit);
+        const dy = Math.round((s.sy - pointer.sy) / fit);
+        if (dx === 0 && dy === 0) continue;
+        const px = 8 + dx;
+        const py = 8 + dy;
+        if (px < 0 || px > 16 || py < 0 || py > 16) continue;
+        const k = 1 - age / 0.18;
+        mctx.fillStyle = k > 0.55 ? 'rgba(255,210,122,0.68)' : 'rgba(148,116,70,0.46)';
+        mctx.fillRect(px, py, 1, 1);
+      }
+      // mota: núcleo cálido de 3×3 y una chispa que titila
+      const tw = 0.5 + 0.5 * Math.sin(trailT * 5.2);
+      mctx.fillStyle = '#fff6d8';
+      mctx.fillRect(8, 8, 1, 1);
+      mctx.fillStyle = '#ffd27a';
+      mctx.fillRect(7, 8, 1, 1);
+      mctx.fillRect(9, 8, 1, 1);
+      mctx.fillRect(8, 7, 1, 1);
+      mctx.fillRect(8, 9, 1, 1);
+      if (tw > 0.55) {
+        mctx.fillStyle = '#e8a04a';
+        mctx.fillRect(7, 7, 1, 1);
+        mctx.fillRect(7, 9, 1, 1);
+      }
+    }
+
+    function pushTrail(dt) {
+      trailT += dt;
+      for (let i = trail.length - 1; i >= 0; i--) {
+        if (trailT - trail[i].t > 0.25) trail.splice(i, 1);
+      }
+      if (!pointer.inside) return;
+      const last = trail[trail.length - 1];
+      if (!last || last.sx !== pointer.sx || last.sy !== pointer.sy) {
+        trail.push({ sx: pointer.sx, sy: pointer.sy, t: trailT });
+        if (trail.length > 6) trail.shift();
+      }
+    }
+
+    function layout() {
+      const vw = Math.max(1, window.innerWidth || W);
+      const vh = Math.max(1, window.innerHeight || H);
+      fit = Math.min(vw / W, vh / H);
+      artW = W * fit;
+      artH = H * fit;
+      artL = Math.round((vw - artW) / 2);
+      artT = Math.round((vh - artH) / 2);
+      screenCv.style.width = artW + 'px';
+      screenCv.style.height = artH + 'px';
+      screenCv.style.left = artL + 'px';
+      screenCv.style.top = artT + 'px';
+      dpr = Math.min(3, window.devicePixelRatio || 1);
+      const k = clamp(fit * dpr, 1, 6);
+      const bw = Math.max(W, Math.round(W * k));
+      const bh = Math.max(H, Math.round(H * k));
+      if (screenCv.width !== bw || screenCv.height !== bh) {
+        screenCv.width = bw;
+        screenCv.height = bh;
+      }
+      sctx.imageSmoothingEnabled = false;
+
+      // isla: cápsula centrada sobre el arte, algo menor que la escena
+      islaScale = Math.max(0.85, fit * 0.72);
+      if (islaApi) islaApi.setScale(islaScale);
+      const cw = 200;
+      const ch = 52;
+      islaRoot.style.width = cw * islaScale + 'px';
+      islaRoot.style.height = ch * islaScale + 'px';
+      islaRoot.style.left = artL + artW / 2 - (cw / 2) * islaScale + 'px';
+      islaRoot.style.top = artT + 'px';
+
+      motaScale = Math.max(0.6, fit);
+      if (motaCv) {
+        motaCv.style.width = 17 * motaScale + 'px';
+        motaCv.style.height = 17 * motaScale + 'px';
+        motaCv.style.transform =
+          'translate(' + (pointer.sx - 8.5 * motaScale) + 'px,' + (pointer.sy - 8.5 * motaScale) + 'px)';
+      }
+    }
+
+    function updatePointer(e) {
+      const sx = e.clientX;
+      const sy = e.clientY;
+      pointer.sx = sx;
+      pointer.sy = sy;
+      pointer.type = e.pointerType || 'mouse';
+      pointer.x = (sx - artL) / fit;
+      pointer.y = (sy - artT) / fit;
+      const inside = pointer.x >= 0 && pointer.x <= W && pointer.y >= 0 && pointer.y <= H;
+      pointer.inside = inside;
+      if (motaCv) {
+        motaCv.style.transform =
+          'translate(' + (sx - 8.5 * motaScale) + 'px,' + (sy - 8.5 * motaScale) + 'px)';
+      }
+      if (inside) R.vida.pointerMove(pointer.x, pointer.y);
+      else R.vida.pointerLeave();
+    }
+
+    function leavePointer() {
+      pointer.inside = false;
+      pointer.sx = -999;
+      pointer.sy = -999;
+      R.vida.pointerLeave();
+    }
+
+    /* ---------- pantalla completa al primer gesto ---------- */
+    let gestureDone = false;
+    function firstGesture() {
+      if (gestureDone) return;
+      gestureDone = true;
+      if (!cfg.fs) return;
+      try {
+        if (document.fullscreenElement || document.webkitFullscreenElement) return;
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+          const pr = req.call(el);
+          if (pr && pr.catch) pr.catch(() => {});
+        }
+      } catch (e) {
+        /* sin pantalla completa: seguimos en la ventana */
+      }
+    }
+
+    /* ---------- brújula: fijar hora, época o clima ---------- */
+    function pick(item) {
+      if (!item) return;
+      if (item.kind === 'hour') mundo.setHour(item.value);
+      else if (item.kind === 'epoch') mundo.setEpoch(item.value);
+      else if (item.kind === 'weather') mundo.setWeather(item.value);
+    }
+
+    window.addEventListener('pointermove', updatePointer, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+      firstGesture();
+      updatePointer(e);
+      if (e.target && e.target.closest && e.target.closest('#isla')) return;
+      if (!pointer.inside) return;
+      const r = R.brujula.pointerDown(pointer.x, pointer.y);
+      if (r && r.consumed) {
+        if (r.item) pick(r.item);
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      R.vida.pointerDown(pointer.x, pointer.y);
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'touch') leavePointer();
+    });
+    window.addEventListener('pointercancel', leavePointer);
+    document.documentElement.addEventListener('pointerleave', leavePointer);
+    window.addEventListener('blur', leavePointer);
+    window.addEventListener('resize', layout);
+    window.addEventListener('orientationchange', layout);
+
+    /* ---------- estado de fondo y transiciones dither ---------- */
+    const snap0 = mundo.snapshot();
+    let active = R.paletas.getState(snap0.hour, snap0.epoch, snap0.weather);
+    let targetKey = active.key;
+    let trans = null; // { from, to, t, dur, kind }
+    R.paletas.composite(bctx, active, null, 1);
+
+    function snapshotState(virt) {
+      const img = bctx.getImageData(0, 0, W, H);
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      cv.getContext('2d').putImageData(img, 0, 0);
+      return {
+        canvas: cv,
+        pixels: new Uint32Array(img.data.buffer),
+        cool: virt.cool,
+        neutral: virt.neutral,
+        warm: virt.warm,
+        sky: virt.sky,
+        params: virt.params || null,
+        map: virt.map,
+        key: (virt.key || 'estado') + '>fundido',
+        hour: virt.hour,
+        epoch: virt.epoch,
+        weather: virt.weather,
+      };
+    }
+
+    function retarget(to, snap) {
+      const prev = trans ? trans.to : active;
+      // si solo cambió la hora (redondeo a media hora) durante un fundido en
+      // curso, se actualiza el destino sin reiniciar la disolución ni acortarla
+      if (trans && prev.epoch === snap.epoch && prev.weather === snap.weather) {
+        trans.to = to;
+        return;
+      }
+      let kind = 'hour';
+      let dur = 6;
+      if (prev.epoch !== snap.epoch) {
+        kind = 'epoch';
+        dur = 10;
+      } else if (prev.weather !== snap.weather) {
+        kind = 'weather';
+        dur = 8;
+      }
+      let from;
+      if (trans) {
+        // si el objetivo cambia a mitad, partimos de lo que ya se ve
+        const p = clamp01(trans.t / trans.dur);
+        from = snapshotState(R.paletas.blendStates(trans.from, trans.to, p));
+      } else {
+        from = active;
+      }
+      trans = { from, to, t: 0, dur, kind };
+    }
+
+    /* ---------- bucle a 24 fps ---------- */
+    let running = false;
+    let raf = 0;
+    let last = 0;
+    let t = cfg.still ? 4.2 : 0;
+    let revealed = false;
+    let astroHover = false;
+    let lastSnap = snap0;
+    let lastVirt = active;
+    const perf = { frames: 0, drawMs: 0, lastDrawMs: 0 };
+
+    function reveal() {
+      if (!velo) return;
+      if (!cfg.fade) {
+        velo.style.display = 'none';
+        return;
+      }
+      if (cfg.reduced) velo.style.transitionDuration = '0.45s';
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          velo.classList.add('fuera');
+        });
+      });
+      let done = false;
+      const hide = () => {
+        if (done) return;
+        done = true;
+        velo.style.display = 'none';
+      };
+      velo.addEventListener('transitionend', hide, { once: true });
+      setTimeout(hide, cfg.reduced ? 900 : 2200);
+    }
+
+    function loop(now) {
+      if (!running) return;
+      raf = requestAnimationFrame(loop);
+      if (last && now - last < FRAME_MS - 1.5) return;
+      const raw = last ? (now - last) / 1000 : 1 / FPS;
+      last = now;
+      const dtReal = Math.min(0.1, Math.max(0.001, raw));
+      const dt = cfg.still ? 0 : dtReal;
+      if (!cfg.still) t += dt;
+      else t = 4.2;
+
+      // sostener el cursor sobre el sol o la luna acelera la hora
+      const s0 = mundo.snapshot();
+      if (!cfg.still && !cfg.pinned && pointer.inside) {
+        const ap = s0.astro;
+        const d = Math.hypot(pointer.x - ap.x, pointer.y - ap.y);
+        astroHover = astroHover ? d <= 22 : d <= 11;
+      } else {
+        astroHover = false;
+      }
+      mundo.setHover(astroHover && !cfg.still && !cfg.pinned);
+      mundo.update(dt);
+      const snap = mundo.snapshot();
+      lastSnap = snap;
+
+      // objetivo (hora redondeada × época × clima) y disolución si cambia
+      const to = R.paletas.getState(snap.hour, snap.epoch, snap.weather);
+      if (to.key !== targetKey) {
+        retarget(to, snap);
+        targetKey = to.key;
+      }
+      let virt;
+      if (trans) {
+        trans.t += dt;
+        if (trans.t >= trans.dur) {
+          active = trans.to;
+          trans = null;
+          virt = active;
+          R.paletas.composite(bctx, active, null, 1);
+        } else {
+          const p = trans.t / trans.dur;
+          virt = R.paletas.blendStates(trans.from, trans.to, p);
+          R.paletas.composite(bctx, trans.from, trans.to, p);
+        }
+      } else {
+        virt = active;
+        R.paletas.composite(bctx, active, null, 1);
+      }
+      lastVirt = virt;
+
+      // brújula, isla y vida
+      R.brujula.update(dtReal, t, snap, pointer.inside ? pointer.x : -999, pointer.inside ? pointer.y : -999, pointer.inside);
+      if (islaApi) islaApi.tick(dtReal, snap, t);
+      const lvl = islaApi ? islaApi.level() : 0;
+      R.vida.update(dt, t, snap, lvl);
+
+      // fotograma lógico 384×216
+      const t0 = performance.now();
+      fctx.globalAlpha = 1;
+      fctx.globalCompositeOperation = 'source-over';
+      fctx.drawImage(bgCanvas, 0, 0);
+      R.paletas.drawSky(fctx, virt, snap, t);
+      built.render(fctx, t, cfg.still, {
+        bg: null,
+        map: virt.map,
+        fireflies: clamp01(0.28 + snap.night * 0.72),
+        react: islaApi ? islaApi.react() : 0,
+      });
+      R.vida.draw(fctx, t, snap, virt);
+      R.brujula.draw(fctx, snap);
+
+      // pantalla
+      sctx.imageSmoothingEnabled = false;
+      sctx.globalAlpha = 1;
+      sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+      perf.lastDrawMs = performance.now() - t0;
+      perf.frames++;
+      perf.drawMs += perf.lastDrawMs;
+
+      // estela y mota de luz
+      pushTrail(dtReal);
+      drawMota();
+
+      if (!revealed) {
+        revealed = true;
+        reveal();
+      }
+    }
+
+    /* ---------- arranque ---------- */
+    layout();
+    if (!cfg.fade && velo) velo.style.display = 'none';
+    running = true;
+    raf = requestAnimationFrame(loop);
+
+    function pickArg(a, b) {
+      if (typeof a === 'string') return pick({ kind: a, value: b });
+      return pick(a);
+    }
+
+    R.app = {
+      cfg,
+      built,
+      mundo,
+      paletas: R.paletas,
+      vida: R.vida,
+      brujula: R.brujula,
+      isla: islaApi,
+      pick: pickArg,
+      layout,
+      get t() {
+        return t;
+      },
+      get snap() {
+        return lastSnap;
+      },
+      get state() {
+        const s = lastSnap;
+        return {
+          hour: s.hour,
+          dayPart: s.dayPart,
+          epoch: s.epoch,
+          weather: s.weather,
+          bias: s.bias,
+          night: s.night,
+          rain: s.rain,
+          fog: s.fog,
+          wind: s.wind,
+          swell: s.swell,
+          speed: s.speed,
+          pinned: s.pinned,
+          hover: s.hover,
+          elapsedEpoch: s.epochT,
+          transitioning: !!trans,
+          transP: trans ? trans.t / trans.dur : 0,
+          transDur: trans ? trans.dur : 0,
+          transKind: trans ? trans.kind : null,
+          targetKey,
+          activeKey: active.key,
+          t,
+        };
+      },
+      info() {
+        return {
+          fit,
+          artL,
+          artT,
+          artW,
+          artH,
+          islaScale,
+          dpr,
+          screenW: screenCv.width,
+          screenH: screenCv.height,
+          isla: islaApi ? islaApi.status() : null,
+        };
+      },
+      perf() {
+        return {
+          frames: perf.frames,
+          avgDrawMs: perf.frames ? perf.drawMs / perf.frames : 0,
+          lastDrawMs: perf.lastDrawMs,
+        };
+      },
+      resetPerf() {
+        perf.frames = 0;
+        perf.drawMs = 0;
+        perf.lastDrawMs = 0;
+      },
+      stop() {
+        running = false;
+        cancelAnimationFrame(raf);
+        if (islaApi) islaApi.destroy();
+      },
+    };
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();

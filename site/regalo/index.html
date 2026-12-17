@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Un bosque que florece contigo</title>
+  <meta name="description" content="Un regalo hecho de píxeles: un bosque que florece contigo." />
+  <meta name="color-scheme" content="dark" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="regalo.css" />
+</head>
+<body>
+  <main id="regalo" class="regalo">
+    <canvas
+      id="bosque"
+      class="bosque"
+      width="384"
+      height="216"
+      role="img"
+      aria-label="Un bosque que florece contigo: un arroyo entre árboles, flores y luciérnagas que cambia con la hora, la época y el clima"
+    ></canvas>
+    <div id="isla" class="isla"></div>
+    <canvas id="mota" class="mota" width="17" height="17" aria-hidden="true"></canvas>
+    <div id="velo" class="velo" aria-hidden="true"></div>
+  </main>
+
+  <script src="../propuestas/engine.js"></script>
+  <script src="../propuestas/scenes/arroyo.js"></script>
+  <script src="paletas.js"></script>
+  <script src="mundo.js"></script>
+  <script src="vida.js"></script>
+  <script src="brujula.js"></script>
+  <script src="isla.js"></script>
+  <script src="regalo.js"></script>
+</body>
+</html>

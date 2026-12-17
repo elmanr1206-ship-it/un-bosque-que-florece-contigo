@@ -1,0 +1,1522 @@
+/* Un bosque que florece contigo · vida, clima e interacciones.
+   Capa dibujada encima del fondo graduado: lluvia, niebla, ráfagas, setas,
+   helechos, flores que se abren, rana, caracol, colibrí, zorro, luciérnagas
+   que danzan y estrella fugaz. Todo es local, determinista y sin allocations
+   por frame (pools fijos). */
+(function () {
+  'use strict';
+  const R = (window.REGALO = window.REGALO || {});
+  const S = window.SOLAZ;
+  const W = 384;
+  const H = 216;
+  const Y_FAR = 112;
+  const TAU = Math.PI * 2;
+
+  function clamp(v, a, b) {
+    return v < a ? a : v > b ? b : v;
+  }
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function smooth(t) {
+    return t * t * (3 - 2 * t);
+  }
+  function fract(v) {
+    return v - Math.floor(v);
+  }
+  function rng(seed) {
+    let a = (seed >>> 0) || 1;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  let geo = null;
+  let pal = null;
+  let halo = null;
+  let skymask = null;
+
+  /* ---------- pools ---------- */
+  const RAIN_N = 300;
+  const rain = [];
+  const RINGS_N = 28;
+  const rings = [];
+  const SPORES_N = 64;
+  const spores = [];
+  const FALL_N = 32;
+  const fallers = [];
+  const fish = [];
+  const flies = [
+    { x: 0, y: 0, ph: 0.4, bl: 1.1 },
+    { x: 0, y: 0, ph: 2.1, bl: 0.9 },
+  ];
+  const fox = { active: false, x: 0, dir: 1, t: 0, idle: 0, done: false };
+  const frog = { x: 244, y: 156, jumping: false, j: 0, sx: 0, sy: 0, tx: 0, ty: 0, wait: 0 };
+  const hum = { active: false, x: 0, y: 0, tx: 0, ty: 0, t: 0, fl: -1, phase: 0, timer: 8 };
+  const shoot = { active: false, t0: 0, dur: 0.8, x0: 0, y0: 0, x1: 0, y1: 0, next: 35, cooled: 0 };
+  const flyState = {
+    turn: 0,
+    lastA: 0,
+    dance: 0,
+    cooldown: 0,
+    orb: 0,
+    started: false,
+  };
+  const ptr = {
+    x: -99,
+    y: -99,
+    inside: false,
+    down: 0,
+    px: -99,
+    py: -99,
+    lastRustle: -9,
+    lastRipple: -9,
+    moveT: -9,
+  };
+  let waveTimer = 170;
+  let react = 0;
+  let ferns = [];
+  let flowers = [];
+  let shrooms = [];
+  let fogVeil = null;
+  let breathLight = null;
+  let breathDark = null;
+  let wisps = [];
+  const toneCache = new Map();
+  const snail = { x: 112, y: 186, hide: 0, target: 0 };
+  const morpho = {
+    x: 100,
+    y: 120,
+    tx: 100,
+    ty: 120,
+    target: -1,
+    mode: 'fly',
+    t: 0,
+    restDur: 3,
+    flee: 0,
+    cool: 0,
+    vis: 0,
+    ph: Math.random() * TAU,
+  };
+  const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  function bay(x, y) {
+    return (BAY[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
+  }
+
+  function init(built) {
+    geo = {
+      SCX: built.SCX,
+      SHW: built.SHW,
+      gy: built.gy,
+      onLand: built.onLand,
+      lightAt: built.lightAt,
+    };
+    pal = R.paletas;
+    skymask = pal.skyMask();
+
+    /* halo cálido de luciérnaga (11×11, tramado a mano) */
+    halo = document.createElement('canvas');
+    halo.width = 11;
+    halo.height = 11;
+    const hc = halo.getContext('2d');
+    const hd = hc.createImageData(11, 11);
+    for (let y = 0; y < 11; y++) {
+      for (let x = 0; x < 11; x++) {
+        const dx = x - 5;
+        const dy = y - 5;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 5.2) continue;
+        const dens = d < 2 ? 0.9 : d < 3.4 ? 0.5 : 0.24;
+        const b = (S.bayer(x, y) + 0.5 / 16);
+        if (b > dens) continue;
+        const o = (y * 11 + x) * 4;
+        const k = d < 2 ? 255 : d < 3.4 ? 236 : 190;
+        const g = d < 2 ? 240 : d < 3.4 ? 214 : 170;
+        hd.data[o] = k;
+        hd.data[o + 1] = g;
+        hd.data[o + 2] = d < 3.4 ? 110 : 90;
+        hd.data[o + 3] = 255;
+      }
+    }
+    hc.putImageData(hd, 0, 0);
+
+    const rnd = rng(0x1f0e57);
+    for (let i = 0; i < RAIN_N; i++) {
+      rain.push({ x: rnd() * W, y: rnd() * H, sp: 150 + rnd() * 190, len: 1 + Math.floor(rnd() * 3), ph: rnd() * TAU });
+    }
+    for (let i = 0; i < RINGS_N; i++) rings.push({ on: false, x: 0, y: 0, age: 0, life: 1, max: 10, warm: false });
+    for (let i = 0; i < SPORES_N; i++) spores.push({ on: false, x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 1, ph: 0, kind: 0 });
+    for (let i = 0; i < FALL_N; i++) fallers.push({ on: false, x: 0, y: 0, vy: 0, sway: 0, ph: 0, rot: 0, age: 0, kind: 0, big: false });
+    for (let i = 0; i < 2; i++) {
+      const y = 138 + i * 42;
+      fish.push({ x: 0, y, tx: 0, ty: y, sp: 14 + i * 6, spd: 1, dart: 0, ph: i * 2.1, s: i === 0 ? 1 : -1 });
+      fish[i].x = geo.SCX[y | 0];
+      fish[i].tx = fish[i].x;
+    }
+
+    /* helechos (ubicaciones fijas sobre las riberas) */
+    ferns = [
+      [30, 148, 9, 1.0],
+      [108, 170, 11, 1.1],
+      [146, 134, 7, 0.8],
+      [252, 180, 11, 1.05],
+      [303, 184, 10, 1.0],
+      [357, 158, 8, 0.85],
+      [68, 200, 12, 1.15],
+      [332, 206, 11, 1.0],
+    ].map((f, i) => ({
+      x: f[0],
+      y: Math.max(geo.gy[f[0]] + 8, f[1]),
+      len: f[2],
+      sc: f[3],
+      ph: i * 1.7,
+    }));
+    for (const f of ferns) {
+      while (!geo.onLand(f.x, f.y, 5) && f.y < H - 6) f.y += 3;
+    }
+
+    /* flores: anturios, heliconias y orquídeas */
+    const fdefs = [
+      [44, 166, 0, 0.9],
+      [86, 150, 1, 1.0],
+      [130, 194, 0, 1.0],
+      [160, 148, 2, 0.85],
+      [240, 152, 0, 0.95],
+      [276, 140, 1, 0.9],
+      [318, 148, 2, 0.9],
+      [362, 188, 0, 1.0],
+      [304, 206, 1, 1.0],
+      [72, 190, 2, 0.85],
+      [198, 130, 1, 0.8],
+      [344, 170, 0, 0.9],
+    ];
+    flowers = fdefs.map((d, i) => ({
+      x: d[0],
+      kind: d[2],
+      sc: d[3],
+      y: Math.max(geo.gy[d[0]] + 4, d[1]),
+      open: 0,
+      target: 0,
+      ph: i * 2.3,
+      sway: 0,
+    }));
+    for (const fl of flowers) {
+      while (!geo.onLand(fl.x, fl.y, 5) && fl.y < H - 5) fl.y += 3;
+    }
+
+    /* setas: racimos en las riberas */
+    const sdefs = [
+      [60, 134, 3, 0],
+      [100, 160, 2, 1],
+      [236, 142, 2, 0],
+      [290, 192, 4, 1],
+      [330, 166, 3, 0],
+      [352, 198, 3, 1],
+      [120, 186, 2, 0],
+      [152, 132, 2, 1],
+      [272, 206, 3, 0],
+      [24, 174, 2, 1],
+    ];
+    shrooms = sdefs.map((d, i) => {
+      const rr = rng(i * 977 + 13);
+      const offs = [];
+      for (let k = 0; k < d[2]; k++) {
+        offs.push(
+          k === 0
+            ? [0, 0, 1]
+            : [Math.round(rr() * 12 - 6), Math.round(rr() * 4 - 2), 0.62 + rr() * 0.3],
+        );
+      }
+      return {
+        x: d[0],
+        y: Math.max(geo.gy[d[0]] + 3, d[1]),
+        n: d[2],
+        kind: d[3],
+        ph: i * 1.9,
+        puff: 0,
+        seed: i * 977 + 13,
+        offs,
+      };
+    });
+    for (const sh of shrooms) {
+      while (!geo.onLand(sh.x, sh.y, 4) && sh.y < H - 4) sh.y += 3;
+    }
+
+    // posición inicial de las luciérnagas
+    const fx = 262;
+    const fy = 142;
+    flies[0].x = fx + 16;
+    flies[0].y = fy;
+    flies[1].x = fx - 16;
+    flies[1].y = fy;
+
+    // caracol: en la hoja de la ribera izquierda
+    while (!geo.onLand(snail.x, snail.y, 3) && snail.y < H - 8) snail.y += 2;
+
+    // velos tramados (niebla y respiración) y jirones de niebla
+    function makeVeil(r, g, b, thr) {
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const cc = c.getContext('2d');
+      const im = cc.createImageData(W, H);
+      const dd = im.data;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (bay(x, y) >= thr) continue;
+          const o = (y * W + x) * 4;
+          dd[o] = r;
+          dd[o + 1] = g;
+          dd[o + 2] = b;
+          dd[o + 3] = 255;
+        }
+      }
+      cc.putImageData(im, 0, 0);
+      return c;
+    }
+    fogVeil = makeVeil(214, 232, 226, 0.5);
+    breathLight = makeVeil(236, 246, 214, 0.19);
+    breathDark = makeVeil(8, 22, 26, 0.19);
+    const wr = rng(0xf06);
+    wisps = [];
+    for (let i = 0; i < 12; i++) {
+      wisps.push({
+        x: wr() * (W + 80),
+        y: 102 + Math.round(wr() * 62),
+        len: 18 + Math.round(wr() * 46),
+        sp: 0.4 + wr() * 1.3,
+        ph: wr() * TAU,
+      });
+    }
+  }
+
+  /* ---------- tono de acentos según luz/clima ---------- */
+  function tone(hex, s, snap) {
+    const hit = toneCache.get(hex);
+    if (hit) return hit;
+    let c = hex;
+    if (snap.night > 0.01) c = pal.mixHex(c, '#345e55', 0.52 * snap.night);
+    if (snap.rain > 0.05) c = pal.mixHex(c, '#425c43', 0.2 * Math.min(1, snap.rain));
+    if (snap.fog > 0.05) c = pal.mixHex(c, '#c8dcd6', 0.26 * Math.min(1, snap.fog));
+    toneCache.set(hex, c);
+    return c;
+  }
+
+  function inWater(x, y) {
+    if (y < Y_FAR + 1 || y >= H - 1) return false;
+    const yi = y | 0;
+    return Math.abs(x - geo.SCX[yi]) < geo.SHW[yi] - 1;
+  }
+  function waterX(y, u) {
+    const yi = clamp(y | 0, 0, H - 1);
+    return geo.SCX[yi] + u * Math.max(0, geo.SHW[yi] - 3);
+  }
+
+  function ring(x, y, max, life, warm) {
+    for (const r of rings) {
+      if (r.on) continue;
+      r.on = true;
+      r.x = x;
+      r.y = y;
+      r.age = 0;
+      r.life = life || 1.1;
+      r.max = max || 8;
+      r.warm = !!warm;
+      return;
+    }
+  }
+  function spore(x, y, vx, vy, life, kind) {
+    for (const p of spores) {
+      if (p.on) continue;
+      p.on = true;
+      p.x = x;
+      p.y = y;
+      p.vx = vx;
+      p.vy = vy;
+      p.age = 0;
+      p.life = life || 1.4;
+      p.ph = Math.random() * TAU;
+      p.kind = kind || 0;
+      return;
+    }
+  }
+  function fall(x, y, kind, big) {
+    for (const f of fallers) {
+      if (f.on) continue;
+      f.on = true;
+      f.x = x;
+      f.y = y;
+      f.vy = 10 + Math.random() * 8;
+      f.sway = 0.8 + Math.random() * 1.1;
+      f.ph = Math.random() * TAU;
+      f.rot = Math.random() * 3;
+      f.age = 0;
+      f.kind = kind;
+      f.big = !!big;
+      return;
+    }
+  }
+
+  /* ---------- puntero ---------- */
+  function pointerMove(x, y) {
+    ptr.px = ptr.x;
+    ptr.py = ptr.y;
+    ptr.x = x;
+    ptr.y = y;
+    ptr.inside = true;
+    ptr.moveT = ptr.t;
+  }
+  function pointerLeave() {
+    ptr.inside = false;
+    ptr.x = -99;
+    ptr.y = -99;
+  }
+  function pointerDown(x, y) {
+    ptr.x = x;
+    ptr.y = y;
+    ptr.inside = true;
+    ptr.down = 0.08;
+    ptr.t = ptr.t || 0;
+
+    // estrella fugaz
+    if (shoot.active) {
+      const u = clamp01((ptr.t - shoot.t0) / shoot.dur);
+      const hx = lerp(shoot.x0, shoot.x1, u);
+      const hy = lerp(shoot.y0, shoot.y1, u);
+      if (Math.hypot(x - hx, y - hy) < 14) {
+        shoot.active = false;
+        const wx = 250;
+        const wy = 178;
+        ring(wx, wy, 12, 1.4, true);
+        for (let i = 0; i < 9; i++) {
+          spore(wx + (Math.random() * 16 - 8), wy - 2 - Math.random() * 6, (Math.random() - 0.5) * 10, -8 - Math.random() * 10, 1.6, 2);
+        }
+        return;
+      }
+    }
+    // setas → esporas
+    for (const sh of shrooms) {
+      if (Math.hypot(x - sh.x, y - (sh.y - 3)) < 12) {
+        sh.puff = 1;
+        for (let i = 0; i < 6; i++) {
+          spore(sh.x + (Math.random() * 8 - 4), sh.y - 4 - Math.random() * 3, (Math.random() - 0.5) * 8, -6 - Math.random() * 8, 1.5, 0);
+        }
+      }
+    }
+    // rana → salto
+    if (snapWeights.lluvia > 0.3 && !frog.jumping && frog.wait <= 0) {
+      if (Math.hypot(x - frog.x, y - (frog.y - 2)) < 12) {
+        frog.jumping = true;
+        frog.j = 0;
+        frog.sx = frog.x;
+        frog.sy = frog.y;
+        frog.tx = waterX(166, -0.15);
+        frog.ty = 168;
+      }
+    }
+    // agua → onda + pez que huye
+    if (inWater(x, y)) {
+      ring(x, y, 7 + Math.random() * 4, 1.0, false);
+      for (const f of fish) {
+        if (Math.hypot(x - f.x, y - f.y) < 26) {
+          f.dart = 1.2;
+          const ty = clamp(f.y + (f.y < y ? -34 : 34), 126, 206);
+          f.ty = ty;
+          f.tx = waterX(ty, (f.x < geo.SCX[f.y | 0] ? -1 : 1) * 0.55);
+          f.spd = 62;
+        }
+      }
+    }
+    // luciérnagas: un toque las dispersa en espiral
+    if (flyState.dance <= 0) {
+      const mx = (flies[0].x + flies[1].x) / 2;
+      const my = (flies[0].y + flies[1].y) / 2;
+      if (Math.hypot(x - mx, y - my) < 22) {
+        flyState.dance = 1;
+        flyState.cooldown = Math.max(flyState.cooldown, 10);
+      }
+    }
+  }
+
+  const snapWeights = { seca: 0, brisa: 0, lluvia: 0, remanso: 0 };
+
+  function pickMorpho(fleeing) {
+    let best = -1;
+    let bestScore = -1e9;
+    for (let i = 0; i < flowers.length; i++) {
+      const fl = flowers[i];
+      const fx = fl.x;
+      const fy = fl.y - 8 * fl.sc - 3;
+      if (fleeing) {
+        const dPtr = ptr.inside ? Math.hypot(ptr.x - fx, ptr.y - fy) : 999;
+        const dFly = Math.hypot(morpho.x - fx, morpho.y - fy);
+        if (dPtr < 28 || dFly < 22) continue;
+      }
+      const score = fl.open * 1.5 + Math.random() * 0.8 - Math.hypot(fl.x - morpho.x, fl.y - morpho.y) / 300;
+      if (score > bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    }
+    if (best < 0 && fleeing) {
+      /* ninguna flor lejos del cursor y del punto actual: la más alejada */
+      let bestD = -1;
+      for (let i = 0; i < flowers.length; i++) {
+        const fl = flowers[i];
+        const fx = fl.x;
+        const fy = fl.y - 8 * fl.sc - 3;
+        const dPtr = ptr.inside ? Math.hypot(ptr.x - fx, ptr.y - fy) : 999;
+        const dFly = Math.hypot(morpho.x - fx, morpho.y - fy);
+        const d = Math.min(dPtr, dFly) + 0.35 * (dPtr + dFly);
+        if (d > bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+    }
+    morpho.target = best;
+    if (best >= 0) {
+      const fl = flowers[best];
+      morpho.tx = fl.x;
+      morpho.ty = fl.y - 8 * fl.sc - 3;
+    }
+    morpho.mode = 'fly';
+    morpho.t = 0;
+    if (fleeing) morpho.flee = Math.max(morpho.flee, 1.1);
+    else if (morpho.flee <= 0) morpho.flee = 0.85;
+  }
+
+  /* ---------- update ---------- */
+  function update(dt, t, snap, audioLevel) {
+    ptr.t = t;
+    const night = snap.night;
+    const rainAmt = snap.rain;
+    const fog = snap.fog;
+    const wind = snap.wind;
+    const W8 = snap.weights;
+    for (const k in snapWeights) snapWeights[k] = W8[k];
+    react += (clamp01(audioLevel || 0) - react) * Math.min(1, dt * 6);
+
+    // lluvia
+    const rn = Math.floor(clamp01(rainAmt) * RAIN_N);
+    const slant = (0.16 + 0.14 * wind) * (rainAmt > 0.55 ? 1.25 : 1);
+    for (let i = 0; i < rn; i++) {
+      const d = rain[i];
+      d.y += d.sp * dt * (rainAmt > 0.55 ? 1.35 : 0.8);
+      d.x += d.sp * slant * dt;
+      if (d.y > H + 4) {
+        d.y = -4 - Math.random() * 12;
+        d.x = Math.random() * (W + 40) - 30;
+        if (inWater(d.x, 150) && Math.random() < 0.4) {
+          const wy = 120 + Math.random() * 92;
+          const wx = waterX(wy, Math.random() * 1.6 - 0.8);
+          if (rainAmt > 0.5 || Math.random() < 0.3) ring(wx, wy, 4 + Math.random() * 3, 0.6, false);
+        }
+      }
+      if (d.x > W + 10) d.x -= W + 20;
+    }
+
+    // ondas
+    for (const r of rings) {
+      if (!r.on) continue;
+      r.age += dt;
+      if (r.age >= r.life) r.on = false;
+    }
+
+    // esporas / polvo
+    for (const p of spores) {
+      if (!p.on) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        p.on = false;
+        continue;
+      }
+      p.vy += (p.kind === 2 ? 26 : -2) * dt;
+      p.vx *= 1 - dt * 0.8;
+      p.x += (p.vx + Math.sin(t * 2.2 + p.ph) * 3) * dt;
+      p.y += p.vy * dt;
+    }
+
+    // hojas / pétalos nuestros
+    for (const f of fallers) {
+      if (!f.on) continue;
+      f.age += dt;
+      f.y += f.vy * dt;
+      f.x += (Math.sin(t * f.sway + f.ph) * 9 + (wind - 1) * 7) * dt;
+      if (f.y > H + 2 || f.x < -6 || f.x > W + 6) {
+        if (inWater(f.x, H - 4)) ring(clamp(f.x, 0, W - 1), H - 4, 4, 0.6, false);
+        f.on = false;
+      }
+    }
+
+    // peces
+    for (const f of fish) {
+      if (f.dart > 0) {
+        f.dart -= dt;
+        f.spd = 60;
+      } else {
+        f.spd = f.sp;
+      }
+      const dx = f.tx - f.x;
+      const dy = f.ty - f.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 3) {
+        if (f.dart <= 0) {
+          const ty = clamp(126 + Math.random() * 80, 124, 208);
+          f.ty = ty;
+          f.tx = waterX(ty, Math.random() * 1.3 - 0.65);
+          f.s = f.tx > f.x ? 1 : -1;
+        }
+      } else {
+        const step = f.spd * dt;
+        f.x += (dx / d) * step;
+        f.y += (dy / d) * step;
+        if (Math.abs(dx) > 0.5) f.s = dx > 0 ? 1 : -1;
+      }
+      // mantener dentro del cauce
+      const yi = clamp(f.y | 0, Y_FAR + 2, H - 2);
+      const hw = Math.max(2, geo.SHW[yi] - 5);
+      const cx = geo.SCX[yi];
+      f.x = clamp(f.x, cx - hw, cx + hw);
+    }
+
+    // flores
+    for (const fl of flowers) {
+      const near = ptr.inside && Math.hypot(ptr.x - fl.x, ptr.y - fl.y) < 18;
+      const bloom = W8.remanso * 0.85;
+      fl.target = near ? 1 : bloom;
+      fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
+      fl.sway = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2);
+    }
+
+    // rana
+    if (frog.wait > 0) frog.wait -= dt;
+    if (frog.jumping) {
+      frog.j += dt / 0.85;
+      if (frog.j >= 1) {
+        frog.jumping = false;
+        frog.wait = 16;
+        frog.x = frog.tx;
+        frog.y = frog.ty;
+        ring(frog.tx, frog.ty, 9, 1.0, false);
+      }
+    }
+
+    // setas: se desinflan tras soltar esporas
+    for (const sh of shrooms) {
+      if (sh.puff > 0) sh.puff = Math.max(0, sh.puff - dt * 2.4);
+    }
+
+    // caracol: se esconde si te acercas
+    const sNear = ptr.inside && Math.hypot(ptr.x - snail.x, ptr.y - (snail.y - 4)) < 22;
+    snail.target = sNear ? 1 : 0;
+    snail.hide += (snail.target - snail.hide) * Math.min(1, dt * 5);
+    if (snail.hide > 0.92 && snail.x < 121) snail.x += 0.8 * dt;
+    else if (snail.hide < 0.15 && snail.x > 103) snail.x -= 0.25 * dt;
+
+    // mariposa morpho azul: visita flores abiertas de día
+    const canM = night < 0.3 && W8.remanso + W8.brisa > 0.35;
+    morpho.vis += ((canM ? 1 : 0) - morpho.vis) * Math.min(1, dt * 1.6);
+    if (canM) {
+      morpho.t += dt;
+      if (morpho.flee > 0) morpho.flee -= dt;
+      if (morpho.cool > 0) morpho.cool -= dt;
+      const pd2 = ptr.inside ? Math.hypot(ptr.x - morpho.x, ptr.y - morpho.y) : 999;
+      if (pd2 < 24 && morpho.flee <= 0 && morpho.cool <= 0) {
+        pickMorpho(true);
+      }
+      if (morpho.mode === 'rest') {
+        if (morpho.t > morpho.restDur) {
+          pickMorpho();
+        } else if (morpho.target >= 0) {
+          const fl = flowers[morpho.target];
+          morpho.tx = fl.x + fl.sway * 2.5;
+          morpho.ty = fl.y - 8 * fl.sc - 3;
+          morpho.x += (morpho.tx - morpho.x) * Math.min(1, dt * 7);
+          morpho.y += (morpho.ty - morpho.y) * Math.min(1, dt * 7);
+        }
+      } else {
+        const dx = morpho.tx - morpho.x;
+        const dy = morpho.ty - morpho.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const sp = morpho.flee > 0 ? 66 : 30;
+        morpho.x += (dx / d) * sp * dt;
+        morpho.y += ((dy / d) * sp + Math.sin(t * 8 + morpho.ph) * 10) * dt;
+        if (d < 3.2 || (morpho.flee > 0 && d < 14)) {
+          morpho.flee = 0;
+          morpho.cool = Math.max(morpho.cool, 0.8);
+          if (morpho.target >= 0 && d >= 5) {
+            const fl = flowers[morpho.target];
+            morpho.x = fl.x;
+            morpho.y = fl.y - 8 * fl.sc - 3;
+          }
+          morpho.mode = 'rest';
+          morpho.t = 0;
+          morpho.restDur = 1.6 + Math.random() * 3.2;
+        }
+      }
+    }
+
+    // colibrí (remanso, de día)
+    const canHum = W8.remanso > 0.4 && night < 0.25 && rainAmt < 0.25;
+    hum.timer -= dt;
+    if (hum.active) {
+      hum.t += dt;
+      const u = clamp01(hum.t / 2.4);
+      if (hum.t < 2.4) {
+        hum.x = lerp(hum.sx, hum.tx, smooth(u)) + Math.sin(u * Math.PI) * 10 * hum.fl;
+        hum.y = lerp(hum.sy, hum.ty, smooth(u)) - Math.sin(u * Math.PI) * 14;
+      } else {
+        hum.x = hum.tx + Math.sin(t * 5.2) * 2.4 + Math.sin(hum.t * 2.3) * 3;
+        hum.y = hum.ty + Math.cos(t * 5.2) * 1.4;
+      }
+      hum.phase += dt * (hum.t < 2.4 ? 0 : 1);
+      if (hum.t > 4.2) {
+        hum.active = false;
+        hum.timer = 9 + Math.random() * 10;
+      }
+    } else if (canHum && hum.timer <= 0) {
+      let pick = 0;
+      for (let tries = 0; tries < 6; tries++) {
+        const i = Math.floor(Math.random() * flowers.length);
+        if (flowers[i].x > 24 && flowers[i].x < W - 24) {
+          pick = i;
+          break;
+        }
+      }
+      const fl = flowers[pick];
+      hum.active = true;
+      hum.t = 0;
+      hum.sx = fl.x + (Math.random() < 0.5 ? -80 : 80);
+      hum.sy = 60 + Math.random() * 20;
+      hum.tx = fl.x + 4;
+      hum.ty = fl.y - 12;
+      hum.fl = hum.sx < hum.tx ? 1 : -1;
+      hum.x = hum.sx;
+      hum.y = hum.sy;
+    }
+
+    // zorro al atardecer si hay calma
+    const h = snap.hour;
+    const dusk = h > 17.7 && h < 19.7 && night > 0.02 && night < 0.95;
+    const calm = rainAmt < 0.04 && fog < 0.4 && wind < 1.35;
+    if (!dusk) fox.done = false;
+    if (fox.active) {
+      fox.t += dt;
+      fox.x += fox.dir * 14 * dt;
+      if (fox.t > 8.5) fox.active = false;
+    } else if (dusk && calm && !fox.done) {
+      fox.idle += dt;
+      if (fox.idle > 26) {
+        fox.active = true;
+        fox.done = true;
+        fox.idle = 0;
+        fox.t = 0;
+        fox.dir = Math.random() < 0.5 ? 1 : -1;
+        fox.x = fox.dir > 0 ? 228 : 360;
+      }
+    } else {
+      fox.idle = Math.max(0, fox.idle - dt * 0.5);
+    }
+
+    // luciérnagas: danza en espiral si las rodeas despacio
+    flyState.cooldown = Math.max(0, flyState.cooldown - dt);
+    const mfx = (flies[0].x + flies[1].x) / 2;
+    const mfy = (flies[0].y + flies[1].y) / 2;
+    const pd = Math.hypot(ptr.x - mfx, ptr.y - mfy);
+    if (ptr.inside && pd > 8 && pd < 42) {
+      const a = Math.atan2(ptr.y - mfy, ptr.x - mfx);
+      if (!flyState.started) {
+        flyState.started = true;
+        flyState.lastA = a;
+      }
+      let dA = a - flyState.lastA;
+      while (dA > Math.PI) dA -= TAU;
+      while (dA < -Math.PI) dA += TAU;
+      flyState.lastA = a;
+      if (Math.abs(dA) < 0.45) flyState.turn += dA;
+      else flyState.turn *= 0.7;
+      flyState.turn *= Math.exp(-dt * 0.35);
+      if (Math.abs(flyState.turn) > 5.2 && flyState.cooldown <= 0) {
+        flyState.dance = 1;
+        flyState.cooldown = 16;
+        flyState.turn = 0;
+        for (let i = 0; i < 4; i++) spore(mfx + (Math.random() * 12 - 6), mfy - 4 - Math.random() * 6, 0, -4, 1.6, 3);
+      }
+    } else {
+      flyState.started = false;
+      flyState.turn *= Math.exp(-dt * 0.5);
+    }
+    flyState.dance = Math.max(0, flyState.dance - dt / 9);
+    const orbitSpeed = 0.9 + flyState.dance * 2.6;
+    flyState.orb += dt * orbitSpeed;
+    const cx = 262 + Math.sin(t * 0.21) * 8 - (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
+    const cy = 146 + Math.cos(t * 0.17) * 5 - (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
+    const rad = 15 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
+    const lift = flyState.dance * 10;
+    for (let i = 0; i < 2; i++) {
+      const f = flies[i];
+      const a = flyState.orb + i * Math.PI * 0.9;
+      f.x = cx + Math.cos(a) * rad;
+      f.y = cy + Math.sin(a * 1.25) * rad * 0.42 - Math.sin(flyState.orb * 0.8 + i * 2) * lift * 0.5;
+      f.ph += dt * f.bl;
+    }
+
+    // estrella fugaz
+    shoot.cooled = Math.max(0, shoot.cooled - dt);
+    if (shoot.active) {
+      if (t - shoot.t0 > shoot.dur) {
+        shoot.active = false;
+        shoot.next = 45 + Math.random() * 70;
+      }
+    } else if (night > 0.55) {
+      shoot.next -= dt;
+      if (shoot.next <= 0) {
+        shoot.active = true;
+        shoot.t0 = t;
+        shoot.dur = 0.75;
+        shoot.x0 = 250 + Math.random() * 30;
+        shoot.y0 = 6 + Math.random() * 14;
+        shoot.x1 = shoot.x0 + 30 + Math.random() * 25;
+        shoot.y1 = shoot.y0 + 16 + Math.random() * 14;
+      }
+    }
+
+    // rozar el dosel hace caer hojas/pétalos
+    if (ptr.inside && ptr.y < 108 && t - ptr.lastRustle > 0.24) {
+      const speed = Math.hypot(ptr.x - ptr.px, ptr.y - ptr.py);
+      if (speed > 2.2 && Math.random() < 0.75) {
+        ptr.lastRustle = t;
+        const kind = Math.random() < 0.45 ? 1 : 0;
+        fall(ptr.x + (Math.random() * 16 - 8), 12 + Math.random() * 34, kind, Math.random() < 0.3);
+      }
+    }
+    // ondas suaves al pasar el cursor sobre el agua
+    if (ptr.inside && inWater(ptr.x, ptr.y) && t - ptr.lastRipple > 0.34) {
+      ptr.lastRipple = t;
+      ring(ptr.x, ptr.y, 5 + Math.random() * 3, 0.8, false);
+    }
+
+    // oleada de pétalos cada varios minutos
+    waveTimer -= dt;
+    if (waveTimer <= 0) {
+      waveTimer = 150 + Math.random() * 80;
+      for (let i = 0; i < 9; i++) {
+        const x = 20 + Math.random() * (W - 40);
+        fall(x, -4 - Math.random() * 26, Math.random() < 0.6 ? 1 : 2, Math.random() < 0.35);
+      }
+    }
+
+    // ráfaga: hojas viajeras
+    if (wind > 1.18 && Math.random() < dt * (wind - 1) * 9) {
+      fall(Math.random() < 0.5 ? -4 : W + 4, 30 + Math.random() * 110, Math.random() < 0.5 ? 0 : 1, false);
+    }
+  }
+
+  /* ---------- dibujo de fauna y flora ---------- */
+  function drawFern(ctx, f, t, snap, state, wind, alpha) {
+    const n = 4;
+    ctx.globalAlpha = alpha;
+    for (let j = 0; j < n; j++) {
+      const dir = j === 0 ? -1 : j === 1 ? 1 : j === 2 ? -0.62 : 0.62;
+      const len = Math.max(4, Math.round(f.len * f.sc * (j < 2 ? 1 : 0.72)));
+      const sway = Math.sin(t * 1.15 + f.ph + j * 0.7) * (1.2 + (wind - 1) * 2.2);
+      for (let k = 0; k <= len; k++) {
+        const u = k / len;
+        const px = Math.round(f.x + dir * (u * len * 0.86 + sway * u * u * 0.55));
+        const py = Math.round(f.y - Math.sin(u * 2.06) * len * 0.8);
+        const cStem = u < 0.5 ? '#1f4d37' : '#2b6444';
+        ctx.fillStyle = tone(cStem, state, snap);
+        ctx.fillRect(px, py, 1, 1);
+        if (k > 0 && k % 2 === 0) {
+          const leafLen = Math.max(1, Math.round((1 - u * 0.55) * (len * 0.28)));
+          ctx.fillStyle = tone(u < 0.55 ? '#2f6a46' : u < 0.85 ? '#3f8454' : '#6aa85e', state, snap);
+          for (let q = 1; q <= leafLen; q++) {
+            const ox = dir > 0 ? q : -q;
+            ctx.fillRect(px + ox, py - (q > 1 ? 1 : 0), 1, 1);
+            ctx.fillRect(px - ox, py - (q > 1 ? 1 : 0), 1, 1);
+          }
+        }
+      }
+      const tx = Math.round(f.x + dir * (len * 0.86 + sway * 0.55));
+      const ty = Math.round(f.y - Math.sin(2.06) * len * 0.8);
+      ctx.fillStyle = tone('#7ab868', state, snap);
+      ctx.fillRect(tx, ty, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFlower(ctx, fl, t, snap, state) {
+    const o = fl.open;
+    const sc = fl.sc;
+    const baseX = Math.round(fl.x);
+    const baseY = Math.round(fl.y);
+    const hx = Math.round(fl.x + fl.sway * 2.4);
+    const hy = Math.round(fl.y - 8 * sc);
+    // tallo curvo
+    ctx.fillStyle = tone('#2f6a44', state, snap);
+    for (let k = 0; k <= 8; k++) {
+      const u = k / 8;
+      ctx.fillRect(Math.round(lerp(baseX, hx, u * u)), Math.round(lerp(baseY, hy, u)), 1, 1);
+    }
+    // hojas basales
+    ctx.fillStyle = tone('#3d7f4f', state, snap);
+    ctx.fillRect(baseX - 3, baseY - 1, 3, 1);
+    ctx.fillRect(baseX + 1, baseY - 1, 3, 1);
+    ctx.fillStyle = tone('#5c9c5c', state, snap);
+    ctx.fillRect(baseX - 4, baseY - 2, 1, 1);
+    ctx.fillRect(baseX + 4, baseY - 2, 1, 1);
+
+    if (fl.kind === 0) {
+      // anturio: espata acorazonada roja + espádice amarillo
+      if (o < 0.2) {
+        ctx.fillStyle = tone('#a83036', state, snap);
+        ctx.fillRect(hx - 1, hy - 2, 2, 4);
+        ctx.fillStyle = tone('#3f7a4a', state, snap);
+        ctx.fillRect(hx - 1, hy + 1, 2, 2);
+        ctx.fillStyle = tone('#e0584a', state, snap);
+        ctx.fillRect(hx - 1, hy - 2, 1, 1);
+        return;
+      }
+      const hw = 1.6 + o * 3.4 * sc;
+      for (let dy = -3; dy <= 3; dy++) {
+        let half;
+        if (dy === -3) half = hw * 0.55;
+        else if (dy === -2) half = hw;
+        else if (dy === -1) half = hw * 0.96;
+        else if (dy === 0) half = hw * 0.78;
+        else if (dy === 1) half = hw * 0.52;
+        else if (dy === 2) half = hw * 0.3;
+        else half = 0.14;
+        const wpx = Math.max(1, Math.round(half * 2));
+        const x0 = hx - Math.floor(wpx / 2);
+        ctx.fillStyle = tone(dy <= -1 ? '#d8483e' : '#b23236', state, snap);
+        ctx.fillRect(x0, hy + dy, wpx, 1);
+        if (o > 0.55 && wpx > 2) {
+          ctx.fillStyle = tone('#ee6a50', state, snap);
+          ctx.fillRect(x0 + 1, hy + dy, Math.max(1, Math.round(wpx * 0.3)), 1);
+        }
+      }
+      const spLen = Math.round(3 + o * 4 * sc);
+      ctx.fillStyle = tone('#f2d35e', state, snap);
+      ctx.fillRect(hx, hy - 1 - spLen + 2, 1, spLen);
+      ctx.fillStyle = tone('#fff0a8', state, snap);
+      ctx.fillRect(hx, hy - 1 - spLen + 2, 1, 1);
+    } else if (fl.kind === 1) {
+      // heliconia: brácteas colgantes naranja/amarillo
+      const n = Math.max(2, Math.round(2 + o * 4));
+      if (o < 0.2) {
+        ctx.fillStyle = tone('#d8a040', state, snap);
+        ctx.fillRect(hx - 1, hy - 2, 2, 4);
+        ctx.fillStyle = tone('#7a4a2a', state, snap);
+        ctx.fillRect(hx - 1, hy + 1, 2, 1);
+        return;
+      }
+      for (let k = 0; k < n; k++) {
+        const side = k % 2 === 0 ? 1 : -1;
+        const bx = hx + side * (2 + (k >> 1));
+        const by = hy - 1 + k * 2;
+        ctx.fillStyle = tone(k % 3 === 0 ? '#f2c040' : k % 3 === 1 ? '#e86a30' : '#d84038', state, snap);
+        ctx.fillRect(bx - 1, by, 3, 2);
+        ctx.fillStyle = tone('#ffd870', state, snap);
+        ctx.fillRect(bx - 1, by, 1, 1);
+        ctx.fillStyle = tone('#7a2c22', state, snap);
+        ctx.fillRect(bx + side, by + 1, 1, 1);
+      }
+      ctx.fillStyle = tone('#3f7a4a', state, snap);
+      ctx.fillRect(hx - 1, hy - 2, 2, 2);
+    } else {
+      // orquídea: pétalos lila pálido y labelo magenta
+      if (o < 0.22) {
+        ctx.fillStyle = tone('#c6d8a8', state, snap);
+        ctx.fillRect(hx - 1, hy - 2, 2, 4);
+        ctx.fillStyle = tone('#8fb47e', state, snap);
+        ctx.fillRect(hx - 1, hy - 3, 1, 1);
+        return;
+      }
+      const r = Math.max(2, Math.round(1.4 + o * 2.6 * sc));
+      ctx.fillStyle = tone('#e8d8f0', state, snap);
+      ctx.fillRect(hx, hy - r, 1, r);
+      ctx.fillRect(hx - r, hy, r, 1);
+      ctx.fillRect(hx + 1, hy, r, 1);
+      ctx.fillRect(hx, hy + 1, 1, r);
+      ctx.fillStyle = tone('#c8a8dc', state, snap);
+      if (r >= 3) {
+        ctx.fillRect(hx - 1, hy - r, 1, 1);
+        ctx.fillRect(hx + 1, hy - r, 1, 1);
+        ctx.fillRect(hx - r, hy - 1, 1, 1);
+        ctx.fillRect(hx + r, hy - 1, 1, 1);
+        ctx.fillRect(hx - 1, hy + r - 1, 1, 1);
+        ctx.fillRect(hx + 1, hy + r - 1, 1, 1);
+        ctx.fillRect(hx - 2, hy + 2, 1, 1);
+        ctx.fillRect(hx + 2, hy + 2, 1, 1);
+      }
+      ctx.fillStyle = tone('#b83a8a', state, snap);
+      ctx.fillRect(hx - 1, hy, 3, 2);
+      ctx.fillStyle = tone('#f6e07a', state, snap);
+      ctx.fillRect(hx, hy, 1, 1);
+    }
+  }
+
+  function drawShroomCluster(ctx, sh, snap, state, night) {
+    for (let k = 0; k < sh.offs.length; k++) {
+      const off = sh.offs[k];
+      const sz = off[2];
+      const x = Math.round(sh.x + off[0]);
+      const y = Math.round(sh.y + off[1] - (sh.puff > 0.4 && k === 0 ? 1 : 0));
+      const stemH = Math.max(1, Math.round(3 * sz));
+      const cw = Math.max(3, Math.round(5 * sz)) | 1;
+      // halo tramado de seta luminosa
+      if (sh.kind === 1 && night > 0.25) {
+        for (let dy = -6; dy <= 2; dy++) {
+          for (let dx = -5; dx <= 5; dx++) {
+            const d = Math.sqrt(dx * dx + dy * dy * 1.3);
+            if (d > 5.2) continue;
+            if (bay(x + dx, y - stemH + dy) > night * 0.34 * (1 - d / 5.6)) continue;
+            ctx.fillStyle = tone('#2f8e84', state, snap);
+            ctx.fillRect(x + dx, y - stemH + dy, 1, 1);
+          }
+        }
+      }
+      ctx.fillStyle = tone(sh.kind === 1 ? '#a9c4b8' : '#e3d6b8', state, snap);
+      ctx.fillRect(x, y - stemH, 1, stemH);
+      // sombrero
+      const cy = y - stemH;
+      ctx.fillStyle = tone(sh.kind === 1 ? '#3f9e98' : '#c24a34', state, snap);
+      ctx.fillRect(x - ((cw >> 1) - 1), cy - 2, cw - 2, 1);
+      ctx.fillRect(x - (cw >> 1), cy - 1, cw, 1);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#9be0d2' : '#e0684a', state, snap);
+      ctx.fillRect(x - 1, cy - 2, 2, 1);
+      if (sh.kind === 0 && sz > 0.85) {
+        ctx.fillStyle = tone('#f4e4c6', state, snap);
+        ctx.fillRect(x - 2, cy - 1, 1, 1);
+        ctx.fillRect(x + 2, cy - 1, 1, 1);
+      }
+    }
+    if (sh.puff > 0.05) {
+      ctx.globalAlpha = Math.min(1, sh.puff) * 0.8;
+      ctx.fillStyle = tone('#e8e2c8', state, snap);
+      const pr = Math.round((1 - sh.puff) * 6);
+      for (let q = 0; q < 8; q++) {
+        const a = (q / 8) * TAU;
+        const px = Math.round(sh.x + Math.cos(a) * (pr + 2));
+        const py = Math.round(sh.y - 5 + Math.sin(a) * (pr * 0.5 + 1));
+        if (bay(px, py) < 0.7) ctx.fillRect(px, py, 1, 1);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawSnail(ctx, t, snap, state) {
+    const a = 0.4 + 0.6 * (snap.weights.lluvia + snap.weights.remanso * 0.6 + snap.weights.brisa * 0.25);
+    if (a <= 0.05) return;
+    ctx.globalAlpha = Math.min(1, a);
+    const sx = Math.round(snail.x);
+    const sy = Math.round(snail.y);
+    // hoja grande de la ribera
+    ctx.fillStyle = tone('#35744a', state, snap);
+    for (let k = -8; k <= 8; k++) {
+      const h = Math.round(2.7 * Math.sqrt(Math.max(0, 1 - (k / 8.6) * (k / 8.6))));
+      ctx.fillRect(sx + k, sy - h + 1, 1, Math.max(1, h * 2 - 1));
+    }
+    ctx.fillStyle = tone('#559458', state, snap);
+    ctx.fillRect(sx - 7, sy, 15, 1);
+    ctx.fillRect(sx - 4, sy - 1, 8, 1);
+    ctx.fillStyle = tone('#2b6040', state, snap);
+    ctx.fillRect(sx + 7, sy - 1, 2, 1);
+    ctx.fillStyle = tone('#6caa60', state, snap);
+    ctx.fillRect(sx - 6, sy - 2, 4, 1);
+    // cuerpo (se retrae)
+    const hb = clamp01(1 - snail.hide);
+    if (hb > 0.03) {
+      ctx.globalAlpha = Math.min(1, a) * hb;
+      const crawl = Math.round(Math.sin(t * 2.1) * 0.6);
+      ctx.fillStyle = tone('#d6c496', state, snap);
+      ctx.fillRect(sx - 5 + crawl, sy - 3, 6, 1);
+      ctx.fillRect(sx - 7 + crawl, sy - 2, 2, 1);
+      ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
+      ctx.fillRect(sx - 7 + crawl, sy - 6, 1, 2);
+      ctx.fillRect(sx - 5 + crawl, sy - 6, 1, 2);
+      ctx.fillStyle = tone('#8e7a54', state, snap);
+      ctx.fillRect(sx - 7 + crawl, sy - 7, 1, 1);
+      ctx.fillRect(sx - 5 + crawl, sy - 7, 1, 1);
+      ctx.globalAlpha = Math.min(1, a);
+    }
+    // concha
+    const bx = sx - 1;
+    const by = sy - 6 + Math.round(snail.hide * 1.2);
+    ctx.fillStyle = tone('#b0763a', state, snap);
+    ctx.fillRect(bx, by - 2, 3, 1);
+    ctx.fillRect(bx - 1, by - 1, 5, 3);
+    ctx.fillRect(bx, by + 2, 3, 1);
+    ctx.fillStyle = tone('#e6bd72', state, snap);
+    ctx.fillRect(bx, by - 1, 2, 1);
+    ctx.fillRect(bx - 1, by, 1, 1);
+    ctx.fillStyle = tone('#6b4426', state, snap);
+    ctx.fillRect(bx + 1, by, 2, 1);
+    ctx.fillRect(bx + 2, by + 1, 1, 1);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFrog(ctx, x, y, stretch, t, snap, state) {
+    const hop = stretch > 0.05;
+    const legs = hop ? 0 : Math.sin(t * 1.3) > 0.6 ? 1 : 0;
+    // cuerpo
+    ctx.fillStyle = tone('#5fa347', state, snap);
+    ctx.fillRect(x - 3, y - 3, 6, 3);
+    ctx.fillRect(x - 2, y - 4, 4, 1);
+    // ojos saltones
+    ctx.fillRect(x - 4, y - 5, 2, 2);
+    ctx.fillRect(x + 2, y - 5, 2, 2);
+    ctx.fillStyle = tone('#e8f2b4', state, snap);
+    ctx.fillRect(x - 4, y - 5, 1, 1);
+    ctx.fillRect(x + 3, y - 5, 1, 1);
+    ctx.fillStyle = tone('#141c14', state, snap);
+    ctx.fillRect(x - 3, y - 5, 1, 1);
+    ctx.fillRect(x + 2, y - 5, 1, 1);
+    // lomo y manchas
+    ctx.fillStyle = tone('#3f7a3a', state, snap);
+    ctx.fillRect(x - 1, y - 4, 2, 1);
+    ctx.fillRect(x - 2, y - 3, 1, 1);
+    ctx.fillRect(x + 2, y - 3, 1, 1);
+    // vientre
+    ctx.fillStyle = tone('#cfe0a0', state, snap);
+    ctx.fillRect(x - 2, y - 1, 4, 1);
+    // patas
+    ctx.fillStyle = tone('#4a8a3e', state, snap);
+    if (hop) {
+      ctx.fillRect(x - 6, y - 1, 2, 1);
+      ctx.fillRect(x + 4, y - 1, 2, 1);
+      ctx.fillRect(x - 5, y, 1, 1);
+      ctx.fillRect(x + 4, y, 1, 1);
+    } else {
+      ctx.fillRect(x - 4, y - 1, 1, 2);
+      ctx.fillRect(x + 3, y - 1, 1, 2);
+      ctx.fillRect(x - 5 - legs, y + 1, 2, 1);
+      ctx.fillRect(x + 3 + legs, y + 1, 2, 1);
+    }
+  }
+
+  function drawFox(ctx, x, y, dir, t, state, snap) {
+    const col = (c) => tone(c, state, snap);
+    const step = Math.sin(t * 10) > 0 ? 1 : 0;
+    const R = (dx, yy, w, h, c) => {
+      const px = dir > 0 ? x + dx : x - dx - w + 1;
+      ctx.fillStyle = col(c);
+      ctx.fillRect(px, yy, w, h);
+    };
+    // cola con punta blanca
+    R(-9, y - 7, 2, 2, '#f4e8d0');
+    R(-8, y - 6, 2, 2, '#b8562a');
+    R(-6, y - 5, 2, 2, '#c8642f');
+    // patas
+    R(-4 - step, y, 1, 3, '#3a241c');
+    R(-2 + step, y, 1, 3, '#3a241c');
+    R(1 - step, y, 1, 3, '#3a241c');
+    R(3 + step, y, 1, 3, '#3a241c');
+    // cuerpo
+    R(-5, y - 4, 10, 4, '#c8642f');
+    R(-4, y - 5, 7, 1, '#b8562a');
+    R(-3, y - 1, 5, 1, '#efd9b4');
+    // cabeza
+    R(4, y - 7, 4, 4, '#c8642f');
+    R(4, y - 9, 1, 2, '#9a4826');
+    R(7, y - 9, 1, 2, '#9a4826');
+    R(4, y - 8, 1, 1, '#3a241c');
+    R(8, y - 5, 2, 2, '#d8743a');
+    R(9, y - 5, 1, 1, '#221814');
+    R(6, y - 4, 2, 1, '#f4e8d0');
+    R(6, y - 6, 1, 1, '#221814');
+  }
+
+  function draw(ctx, t, snap, state) {
+    if (!geo || !state) return;
+    toneCache.clear();
+    const night = snap.night;
+    const rainAmt = snap.rain;
+    const fog = snap.fog;
+    const wind = snap.wind;
+    const W8 = snap.weights;
+
+    // ---- respiración del bosque: vaivén tenue de luz ----
+    const br = Math.sin(t * 0.34) * 0.6 + Math.sin(t * 0.17 + 1.3) * 0.4;
+    if (br > 0.05) {
+      ctx.globalAlpha = br * 0.085;
+      ctx.drawImage(breathLight, 0, 0);
+      ctx.globalAlpha = 1;
+    } else if (br < -0.05) {
+      ctx.globalAlpha = -br * 0.1;
+      ctx.drawImage(breathDark, 0, 0);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- niebla: velo tramado + jirones que derivan ----
+    if (fog > 0.02) {
+      ctx.globalAlpha = Math.min(1, fog) * 0.42;
+      ctx.drawImage(fogVeil, 0, 0);
+      ctx.globalAlpha = Math.min(1, fog) * 0.55;
+      ctx.fillStyle = tone('#bcd4d0', state, snap);
+      const drift = t * (2 + wind * 2.4);
+      const span = W + 90;
+      for (const w of wisps) {
+        let x = (w.x + drift * w.sp) % span;
+        if (x < 0) x += span;
+        x -= 70;
+        const y = w.y + Math.round(Math.sin(t * 0.3 + w.ph) * 1.5);
+        ctx.fillRect(Math.round(x), y, w.len, 1);
+        if (w.len > 30) ctx.fillRect(Math.round(x) + 8, y + 1, Math.round(w.len * 0.5), 1);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- hoja con caracol ----
+    drawSnail(ctx, t, snap, state);
+
+    // ---- helechos de las riberas (más en lluvia) ----
+    const fernAmt = W8.lluvia * 1.05 + W8.remanso * 0.5 + W8.brisa * 0.22;
+    for (let i = 0; i < ferns.length; i++) {
+      const a = clamp01(fernAmt * ferns.length - i);
+      if (a <= 0.03) continue;
+      drawFern(ctx, ferns[i], t, snap, state, wind, a);
+    }
+
+    // ---- flores ----
+    for (const fl of flowers) drawFlower(ctx, fl, t, snap, state);
+
+    // ---- setas ----
+    const shroomAmt = W8.lluvia * 1.05 + W8.remanso * 0.42 + W8.brisa * 0.45;
+    for (let si = 0; si < shrooms.length; si++) {
+      const a = clamp01(shroomAmt * shrooms.length - si);
+      if (a <= 0.03) continue;
+      ctx.globalAlpha = a;
+      drawShroomCluster(ctx, shrooms[si], snap, state, night);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- peces bajo la superficie ----
+    const fishA = 0.42 + 0.35 * (W8.lluvia + W8.remanso) + 0.15 * W8.brisa;
+    ctx.globalAlpha = Math.min(0.85, fishA);
+    for (const f of fish) {
+      const x = Math.round(f.x);
+      const y = Math.round(f.y);
+      const s = f.s;
+      const tx = s > 0 ? x - 4 : x + 2;
+      ctx.fillStyle = tone('#144248', state, snap);
+      ctx.fillRect(Math.min(x - 2, tx), y - 1, 4, 2);
+      ctx.fillRect(tx, y - 1, 2, 2);
+      ctx.fillStyle = tone('#3f8e8e', state, snap);
+      ctx.fillRect(x - 2, y - 1, 3, 1);
+      ctx.fillStyle = tone('#cfeade', state, snap);
+      ctx.fillRect(x + (s > 0 ? 1 : -2), y - 1, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // ---- ondas de lluvia / cursor ----
+    for (const r of rings) {
+      if (!r.on) continue;
+      const p = r.age / r.life;
+      const fade = (1 - p) * (1 - p);
+      const rad = 1.5 + p * r.max;
+      const radY = Math.max(0.7, rad * 0.42);
+      const n = Math.max(10, Math.round(rad * 7));
+      ctx.fillStyle = tone(r.warm ? '#fdf2bd' : '#d6f0e6', state, snap);
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * TAU;
+        const px = Math.round(r.x + Math.cos(a) * rad);
+        const py = Math.round(r.y + Math.sin(a) * radY);
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        if (!inWater(px, py)) continue;
+        if (bay(px, py) > fade * 0.95) continue;
+        ctx.fillRect(px, py, 1, 1);
+      }
+    }
+
+    // ---- rana ----
+    const frogA = clamp01(W8.lluvia * 1.15 + W8.remanso * 0.6 + W8.brisa * 0.25 - 0.08);
+    if (frogA > 0.03) {
+      ctx.globalAlpha = frogA;
+      let frx = frog.x;
+      let fry = frog.y;
+      let stretch = 0;
+      if (frog.jumping) {
+        const u = clamp01(frog.j);
+        frx = lerp(frog.sx, frog.tx, u);
+        fry = lerp(frog.sy, frog.ty, u) - Math.sin(u * Math.PI) * 26;
+        stretch = Math.sin(u * Math.PI);
+      } else if (geo.onLand(frx, fry + 2, 2)) {
+        // nenúfar/hoja donde descansa
+        const px = Math.round(frx);
+        const py = Math.round(fry) + 2;
+        ctx.fillStyle = tone('#3f8050', state, snap);
+        ctx.fillRect(px - 6, py, 11, 2);
+        ctx.fillRect(px - 4, py - 1, 7, 1);
+        ctx.fillStyle = tone('#6eae66', state, snap);
+        ctx.fillRect(px - 4, py - 1, 4, 1);
+        ctx.fillRect(px - 6, py, 3, 1);
+        ctx.fillStyle = tone('#2a5c3e', state, snap);
+        ctx.fillRect(px + 5, py, 2, 1);
+      }
+      drawFrog(ctx, Math.round(frx), Math.round(fry), stretch, t, snap, state);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- zorro al atardecer ----
+    if (fox.active) {
+      const fa = clamp01(fox.t / 1.1) * clamp01((8.5 - fox.t) / 1.1);
+      if (fa > 0.02) {
+        ctx.globalAlpha = fa;
+        drawFox(ctx, Math.round(fox.x), 138, fox.dir, t, state, snap);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // ---- colibrí ----
+    if (hum.active) {
+      const hx = Math.round(hum.x);
+      const hy = Math.round(hum.y);
+      const bd = hum.tx >= hx ? 1 : -1;
+      const wingUp = Math.sin(t * 42) > 0;
+      // alas borrosas
+      ctx.fillStyle = tone('#bfe0d8', state, snap);
+      if (wingUp) {
+        ctx.fillRect(hx - 3, hy - 4, 3, 1);
+        ctx.fillRect(hx + 1, hy - 4, 3, 1);
+        ctx.fillRect(hx - 2, hy - 3, 2, 1);
+        ctx.fillRect(hx + 1, hy - 3, 2, 1);
+        ctx.fillStyle = tone('#f0faf6', state, snap);
+        ctx.fillRect(hx - 1, hy - 4, 1, 1);
+        ctx.fillRect(hx + 1, hy - 4, 1, 1);
+      } else {
+        ctx.fillRect(hx - 4, hy - 1, 3, 1);
+        ctx.fillRect(hx + 2, hy - 1, 3, 1);
+        ctx.fillRect(hx - 3, hy, 2, 1);
+        ctx.fillRect(hx + 2, hy, 2, 1);
+      }
+      // cola
+      ctx.fillStyle = tone('#1e4a3c', state, snap);
+      ctx.fillRect(bd > 0 ? hx - 4 : hx + 2, hy + 1, 3, 1);
+      // cuerpo esmeralda
+      ctx.fillStyle = tone('#2f9a68', state, snap);
+      ctx.fillRect(hx - 1, hy, 3, 2);
+      ctx.fillStyle = tone('#7ee2a8', state, snap);
+      ctx.fillRect(hx - 1, hy, 2, 1);
+      // garganta + cabeza
+      const hdx = hx + bd;
+      ctx.fillStyle = tone('#1f6a54', state, snap);
+      ctx.fillRect(hdx, hy - 1, 2, 1);
+      ctx.fillStyle = tone('#e0405a', state, snap);
+      ctx.fillRect(hdx, hy, 1, 1);
+      // pico largo
+      ctx.fillStyle = tone('#1a2a26', state, snap);
+      ctx.fillRect(bd > 0 ? hx + 2 : hx - 4, hy - 1, 3, 1);
+    }
+
+    // ---- dos luciérnagas (noche) / dos escarabajos en una hoja (día) ----
+    const ffA = clamp01((night - 0.2) / 0.3);
+    const mfx = (flies[0].x + flies[1].x) / 2;
+    const mfy = (flies[0].y + flies[1].y) / 2;
+    const leafA = clamp01(W8.lluvia + W8.remanso + W8.brisa + W8.seca * 0.7 + 0.25);
+    // hoja
+    ctx.globalAlpha = leafA;
+    ctx.fillStyle = tone('#37744a', state, snap);
+    for (let k = -6; k <= 6; k++) {
+      const h = Math.round(2.2 * Math.sqrt(Math.max(0, 1 - (k / 6.4) * (k / 6.4))));
+      ctx.fillRect(262 + k, 151 - h + 1, 1, Math.max(1, h * 2 - 1));
+    }
+    ctx.fillStyle = tone('#59985c', state, snap);
+    ctx.fillRect(257, 151, 8, 1);
+    ctx.fillStyle = tone('#2b6040', state, snap);
+    ctx.fillRect(268, 151, 2, 1);
+    ctx.globalAlpha = 1;
+    if (1 - ffA > 0.03) {
+      // escarabajos: élitros oscuros con brillo
+      ctx.globalAlpha = 1 - ffA;
+      for (let i = 0; i < 2; i++) {
+        const bx = Math.round(261 + (i === 0 ? -4 : 4) + Math.sin(t * 0.8 + i * 2.1) * 1.6);
+        const by = 150 + (i === 0 ? 0 : -1);
+        ctx.fillStyle = tone('#122a32', state, snap);
+        ctx.fillRect(bx - 1, by, 3, 2);
+        ctx.fillStyle = tone('#4a8a92', state, snap);
+        ctx.fillRect(bx - 1, by, 2, 1);
+        ctx.fillStyle = tone('#122a32', state, snap);
+        ctx.fillRect(bx - 2, by + 1, 1, 1);
+        ctx.fillStyle = tone('#b8e4da', state, snap);
+        ctx.fillRect(bx, by, 1, 1);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (ffA > 0.03) {
+      const dance = flyState.dance;
+      for (let i = 0; i < 2; i++) {
+        const f = flies[i];
+        const x = Math.round(f.x);
+        const y = Math.round(f.y);
+        const pulse = clamp01(0.55 + 0.45 * Math.sin(f.ph * 1.6 + i * 1.9) + react * 0.2);
+        ctx.globalAlpha = ffA * (0.35 + 0.55 * pulse);
+        const hs = dance > 0.1 || react > 0.62 ? 2 : 1;
+        ctx.drawImage(halo, x - 5, y - 5, 11 * hs, 11 * hs);
+        ctx.globalAlpha = ffA;
+        ctx.fillStyle = tone('#4a5c34', state, snap);
+        ctx.fillRect(x - 1, y, 1, 1);
+        ctx.fillStyle = '#fbffd0';
+        ctx.fillRect(x, y, 1, 1);
+        if (pulse > 0.72) {
+          ctx.fillStyle = '#fff8b8';
+          ctx.fillRect(x, y, 1, 1);
+          ctx.fillStyle = '#ffe680';
+          ctx.fillRect(x - 1, y, 1, 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- morpho azul ----
+    if (morpho.vis > 0.03) {
+      ctx.globalAlpha = morpho.vis;
+      const mx = Math.round(morpho.x);
+      const my = Math.round(morpho.y);
+      if (morpho.mode === 'rest') {
+        // alas plegadas: línea azul vertical
+        ctx.fillStyle = tone('#1c3a6a', state, snap);
+        ctx.fillRect(mx, my - 3, 1, 5);
+        ctx.fillStyle = tone('#3f9cf2', state, snap);
+        ctx.fillRect(mx, my - 2, 1, 3);
+        ctx.fillStyle = tone('#9fdcff', state, snap);
+        ctx.fillRect(mx - 1, my - 1, 1, 1);
+        ctx.fillRect(mx + 1, my - 1, 1, 1);
+      } else {
+        const fl = Math.sin(t * 30);
+        const span = fl > 0.15 ? 4 : fl < -0.15 ? 3 : 1;
+        ctx.fillStyle = tone('#1c3a6a', state, snap);
+        ctx.fillRect(mx - span - 1, my - 2, span + 1, 4);
+        ctx.fillRect(mx + 1, my - 2, span + 1, 4);
+        ctx.fillStyle = tone('#3f9cf2', state, snap);
+        ctx.fillRect(mx - span, my - 2, span, 3);
+        ctx.fillRect(mx + 1, my - 2, span, 3);
+        ctx.fillStyle = tone('#a8e0ff', state, snap);
+        ctx.fillRect(mx - span, my - 2, Math.max(1, span - 1), 1);
+        ctx.fillRect(mx + 1, my - 2, Math.max(1, span - 1), 1);
+        ctx.fillStyle = tone('#101c22', state, snap);
+        ctx.fillRect(mx, my - 1, 1, 3);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- esporas / polen / destellos de danza ----
+    for (const p of spores) {
+      if (!p.on) continue;
+      const u = p.age / p.life;
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      if (p.kind !== 3 && bay(x & 255, y & 255) < u * 0.85) continue;
+      if (p.kind === 3) {
+        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.drawImage(halo, x - 5, y - 5);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fbffd0';
+        ctx.fillRect(x, y, 1, 1);
+      } else if (p.kind === 2) {
+        ctx.fillStyle = tone(u > 0.5 ? '#e8dc9c' : '#fff4c4', state, snap);
+        ctx.fillRect(x, y, 1, 1);
+      } else {
+        ctx.fillStyle = tone(p.kind === 1 ? '#f6e6b4' : '#f2ecd2', state, snap);
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // ---- hojas y pétalos ----
+    for (const f of fallers) {
+      if (!f.on) continue;
+      const x = Math.round(f.x);
+      const y = Math.round(f.y);
+      if (x < -3 || x > W + 3 || y < -3 || y > H + 3) continue;
+      const spin = Math.sin(f.rot + f.age * 7);
+      const cA = f.kind === 1 ? '#f2b8c2' : f.kind === 2 ? '#fbf4de' : '#c8a85a';
+      const cB = f.kind === 1 ? '#d87a90' : f.kind === 2 ? '#d6d0b8' : '#8a8a48';
+      ctx.fillStyle = tone(spin > 0 ? cA : cB, state, snap);
+      const w = f.big ? 3 : 2;
+      if (Math.abs(spin) < 0.42) {
+        ctx.fillRect(x, y, 1, w);
+      } else {
+        ctx.fillRect(x, y, w, 1);
+        if (f.big) ctx.fillRect(x + (spin > 0 ? 0 : w - 1), y - 1, 1, 1);
+      }
+    }
+
+    // ---- estrella fugaz ----
+    if (shoot.active) {
+      const u = clamp01((t - shoot.t0) / shoot.dur);
+      const hx = lerp(shoot.x0, shoot.x1, u);
+      const hy = lerp(shoot.y0, shoot.y1, u);
+      const dx = shoot.x1 - shoot.x0;
+      const dy = shoot.y1 - shoot.y0;
+      const dl = Math.hypot(dx, dy) || 1;
+      const ux = dx / dl;
+      const uy = dy / dl;
+      const fade = Math.min(1, u * 5 + 0.2) * Math.min(1, (1 - u) * 6 + 0.15);
+      for (let k = 0; k < 15; k++) {
+        const px = Math.round(hx - ux * k * 1.5);
+        const py = Math.round(hy - uy * k * 1.5);
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        if (!skymask[py * W + px]) continue;
+        if (bay(px & 255, py & 255) > fade * (1 - k / 16) * 1.15) continue;
+        ctx.fillStyle = k < 3 ? '#fffef0' : k < 8 ? '#f6e8b8' : '#c8d8e8';
+        ctx.fillRect(px, py, 1, 1);
+      }
+    }
+
+    // ---- lluvia ----
+    if (rainAmt > 0.01) {
+      const rn = Math.floor(clamp01(rainAmt) * RAIN_N);
+      const slant = (0.16 + 0.14 * wind) * (rainAmt > 0.55 ? 1.25 : 1);
+      ctx.fillStyle = tone(night > 0.5 ? '#8aa6c8' : '#d8eef4', state, snap);
+      ctx.globalAlpha = 0.34 + 0.3 * Math.min(1, rainAmt);
+      const sx = Math.max(1, Math.round(slant));
+      for (let i = 0; i < rn; i++) {
+        const d = rain[i];
+        const x = Math.round(d.x);
+        const y = Math.round(d.y);
+        if (y < -4 || y > H) continue;
+        ctx.fillRect(x, y, 1, d.len);
+        if (d.len > 1) {
+          ctx.fillRect(x - sx, y + d.len, 1, 1);
+          if (d.len > 2) ctx.fillRect(x - sx * 2, y + d.len + 1, 1, 1);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  R.vida = {
+    init,
+    update,
+    draw,
+    pointerMove,
+    pointerLeave,
+    pointerDown,
+    inWater,
+    state: () => ({
+      frog,
+      fox,
+      flies,
+      flyState,
+      morpho,
+      hum,
+      snail,
+      flowers: flowers.map((f) => ({ x: f.x, y: f.y, open: f.open, target: f.target, sc: f.sc })),
+      shrooms: shrooms.map((sh) => ({ x: sh.x, y: sh.y, puff: sh.puff })),
+      fish: fish.map((f) => ({ x: f.x, y: f.y, dart: f.dart })),
+      ringsOn: rings.filter((r) => r.on).length,
+      sporesOn: spores.filter((p) => p.on).length,
+      fallersOn: fallers.filter((f) => f.on).length,
+      ptr: { x: ptr.x, y: ptr.y, inside: ptr.inside, down: ptr.down },
+    }),
+  };
+})();

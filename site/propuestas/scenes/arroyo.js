@@ -2473,33 +2473,51 @@
     }
 
     return {
-      render(ctx, t, still) {
-        ctx.drawImage(bg, 0, 0);
+      // Base pintada (sin capa dinámica) y geometría del cauce: las usa el
+      // regalo para derivar sus estados de luz sin reconstruir la escena.
+      bg,
+      SCX,
+      SHW,
+      gy,
+      // helpers de geometría/luz por si el consumidor quiere pintar encima
+      onLand,
+      lightAt,
+      sunPatchAt,
+      dappleAt,
+      gapLight,
+      render(ctx, t, still, env) {
+        const M = env && env.map ? env.map : (c) => c;
+        const ffScale = env && env.fireflies != null ? env.fireflies : 1;
+        const react = env && env.react ? env.react : 0;
+        // env.bg: undefined = fondo original de la ronda 6; null = sin fondo
+        // (el consumidor pinta su fondo graduado); canvas = fondo alternativo.
+        if (!env || env.bg === undefined) ctx.drawImage(bg, 0, 0);
+        else if (env.bg) ctx.drawImage(env.bg, 0, 0);
 
         // corriente: estelas que bajan por el cauce
         for (const f of flows) {
           const k = S.fract(f.y0 + t * f.spd);
           const yi = Math.round(Y_FAR + 4 + k * (H - Y_FAR - 7));
           if (yi < Y_FAR + 3 || yi > H - 2) continue;
-          const shimmer = 0.6 + 0.4 * Math.sin(t * 3 + f.ph);
+          const shimmer = 0.6 + 0.4 * Math.sin(t * 3 + f.ph) + react * 0.3;
           if (shimmer < 0.54) continue;
           const x = Math.round(SCX[yi] + f.u * Math.max(0, SHW[yi] - 3));
           const len = Math.max(1, Math.round(f.len * (0.35 + k * 0.85)));
           const inSun = sunPatchAt(x, yi) > 0.35;
-          ctx.fillStyle = inSun ? (f.bright > 0.5 ? '#fdf2bd' : '#e3d28c') : f.bright > 0.6 ? '#6cc5bd' : '#2f8e96';
+          ctx.fillStyle = M(inSun ? (f.bright > 0.5 ? '#fdf2bd' : '#e3d28c') : f.bright > 0.6 ? '#6cc5bd' : '#2f8e96');
           ctx.fillRect(x - (len >> 1), yi, len, 1);
         }
 
         // destellos sobre el agua
         for (const gl of glints) {
-          const v = Math.sin(t * gl.spd + gl.ph);
+          const v = Math.sin(t * gl.spd + gl.ph) + react * 0.32;
           if (v < 0.34 - gl.w * 0.18) continue;
-          ctx.fillStyle = gl.warm
+          ctx.fillStyle = M(gl.warm
             ? (v > 0.72 ? '#fff4c6' : '#ecd88f')
             : gl.dim
               ? (v > 0.84 ? '#5fb4ab' : '#2f8a8f')
-              : (v > 0.8 ? '#c9eedb' : '#5fb4ab');
-          const len = v > 0.86 ? gl.len : 1;
+              : (v > 0.8 ? '#c9eedb' : '#5fb4ab'));
+          const len = v > 0.86 - react * 0.22 ? gl.len : 1;
           ctx.fillRect(gl.x - (len >> 1), gl.y, len, 1);
         }
 
@@ -2521,7 +2539,7 @@
             const rdx = (px - 205.2) / 8.6, rdy = (py - 173.4) / 5.6;
             if (rdx * rdx + rdy * rdy < 1) continue;
             if (S.bayer(px, py) > fade * 0.92) continue;
-            ctx.fillStyle = p < 0.24 ? '#c6ecde' : p < 0.52 ? '#7fc7bb' : p < 0.8 ? '#54a3a0' : '#387f87';
+            ctx.fillStyle = M(p < 0.24 ? '#c6ecde' : p < 0.52 ? '#7fc7bb' : p < 0.8 ? '#54a3a0' : '#387f87');
             ctx.fillRect(px, py, 1, 1);
           }
         }
@@ -2539,7 +2557,7 @@
           const spin = Math.sin(t * l.rot + l.ph);
           const edge = Math.abs(spin) < 0.32;
           // sombra mojada bajo la hoja
-          ctx.fillStyle = '#0c3340';
+          ctx.fillStyle = M('#0c3340');
           ctx.fillRect(x - (edge ? 0 : 1), yi + 1, edge ? 2 : 3, 1);
           let baseC, hiC;
           if (l.pale) {
@@ -2553,20 +2571,20 @@
             hiC = sun ? '#dbe4a0' : '#b7c68a';
           }
           if (edge) {
-            ctx.fillStyle = baseC;
+            ctx.fillStyle = M(baseC);
             ctx.fillRect(x, yi - 1, 1, 2);
-            ctx.fillStyle = hiC;
+            ctx.fillStyle = M(hiC);
             ctx.fillRect(x, yi - 1, 1, 1);
           } else {
             const len = l.big ? 4 : 3;
-            ctx.fillStyle = baseC;
+            ctx.fillStyle = M(baseC);
             ctx.fillRect(x - 1, yi, len, 1);
             ctx.fillRect(x + (spin > 0 ? -1 : len - 2), yi - 1, 2, 1);
-            ctx.fillStyle = hiC;
+            ctx.fillStyle = M(hiC);
             ctx.fillRect(x, yi, l.big ? 2 : 1, 1);
           }
           if (k > 0.08) {
-            ctx.fillStyle = l.pale ? (sun ? '#ffeede' : '#e8cdc8') : sun ? '#f2e0a2' : '#6cc0b6';
+            ctx.fillStyle = M(l.pale ? (sun ? '#ffeede' : '#e8cdc8') : sun ? '#f2e0a2' : '#6cc0b6');
             ctx.fillRect(x + (spin > 0 ? -2 : 2), yi - 1, 1, 1);
           }
         }
@@ -2588,22 +2606,22 @@
               const ry = Math.round(y + 0.5 + Math.sin(a) * radY);
               if (ry < 0 || ry >= H || rx < 0 || rx >= W) continue;
               if (S.bayer(rx, ry) > fade * 0.9) continue;
-              ctx.fillStyle = fade > 0.5 ? '#c4ebe0' : '#63b5b3';
+              ctx.fillStyle = M(fade > 0.5 ? '#c4ebe0' : '#63b5b3');
               ctx.fillRect(rx, ry, 1, 1);
             }
           }
-          ctx.fillStyle = '#0a3340';
+          ctx.fillStyle = M('#0a3340');
           ctx.fillRect(x - 1, y + 1, 3, 1);
-          ctx.fillStyle = '#17464a';
+          ctx.fillStyle = M('#17464a');
           ctx.fillRect(x - 3, y + 1, 2, 1);
           ctx.fillRect(x + 2, y + 1, 2, 1);
           // hoyuelos claros donde las patas tocan la superficie
-          ctx.fillStyle = '#bfe6da';
+          ctx.fillStyle = M('#bfe6da');
           ctx.fillRect(x - 3, y + 1, 1, 1);
           ctx.fillRect(x + 3, y + 1, 1, 1);
-          ctx.fillStyle = '#2c3a32';
+          ctx.fillStyle = M('#2c3a32');
           ctx.fillRect(x, y, 1, 1);
-          ctx.fillStyle = '#d2efe4';
+          ctx.fillStyle = M('#d2efe4');
           ctx.fillRect(x, y - 1, 1, 1);
         }
 
@@ -2616,30 +2634,30 @@
             const py = v.y + k;
             if (v.lit) {
               const warm = k > v.len * 0.42;
-              ctx.fillStyle = warm ? '#b3a555' : '#6d8044';
+              ctx.fillStyle = M(warm ? '#b3a555' : '#6d8044');
               ctx.fillRect(px, py, 1, 1);
               if (k > 0 && k % 3 === 1) {
                 const sd = k % 2 === 0 ? 1 : -1;
-                ctx.fillStyle = warm ? '#d9c56c' : '#93a452';
+                ctx.fillStyle = M(warm ? '#d9c56c' : '#93a452');
                 ctx.fillRect(px + sd, py, 1, 1);
               }
               if (k === v.len - 1) {
-                ctx.fillStyle = '#e9d47c';
+                ctx.fillStyle = M('#e9d47c');
                 ctx.fillRect(px, py, 1, 1);
-                ctx.fillStyle = '#c6b660';
+                ctx.fillStyle = M('#c6b660');
                 ctx.fillRect(px - 1, py, 1, 1);
-                ctx.fillStyle = '#9aa950';
+                ctx.fillStyle = M('#9aa950');
                 ctx.fillRect(px + 1, py + 1, 1, 1);
               }
             } else {
-              ctx.fillStyle = k > v.len * 0.55 ? '#16382f' : '#0e2827';
+              ctx.fillStyle = M(k > v.len * 0.55 ? '#16382f' : '#0e2827');
               ctx.fillRect(px, py, 1, 1);
               if (k > 1 && k % 3 === 2) {
-                ctx.fillStyle = k > v.len * 0.6 ? '#245342' : '#173c32';
+                ctx.fillStyle = M(k > v.len * 0.6 ? '#245342' : '#173c32');
                 ctx.fillRect(px + (k % 2 === 0 ? 1 : -1), py, 1, 1);
               }
               if (k === v.len - 1) {
-                ctx.fillStyle = '#2c5a43';
+                ctx.fillStyle = M('#2c5a43');
                 ctx.fillRect(px + 1, py + 1, 1, 1);
               }
             }
@@ -2656,27 +2674,27 @@
           const fl = Math.sin(t * f.spin + f.ph * 1.4);
           if (f.kind === 0) {
             if (Math.abs(fl) < 0.34) {
-              ctx.fillStyle = lit ? (fl > 0 ? '#c9a75a' : '#e2c57c') : (fl > 0 ? '#7b8a4d' : '#5d6f3f');
+              ctx.fillStyle = M(lit ? (fl > 0 ? '#c9a75a' : '#e2c57c') : (fl > 0 ? '#7b8a4d' : '#5d6f3f'));
               ctx.fillRect(fx, fy, 1, 2);
             } else {
-              ctx.fillStyle = lit ? (fl > 0 ? '#c9a75a' : '#e2c57c') : (fl > 0 ? '#7b8a4d' : '#5d6f3f');
+              ctx.fillStyle = M(lit ? (fl > 0 ? '#c9a75a' : '#e2c57c') : (fl > 0 ? '#7b8a4d' : '#5d6f3f'));
               ctx.fillRect(fx - 1, fy, 3, 1);
               ctx.fillRect(fx + (fl > 0 ? -1 : 1), fy - 1, 1, 1);
-              ctx.fillStyle = lit ? '#f0dfa2' : '#98a565';
+              ctx.fillStyle = M(lit ? '#f0dfa2' : '#98a565');
               ctx.fillRect(fx, fy, 1, 1);
             }
           } else if (f.kind === 1) {
-            ctx.fillStyle = lit ? '#f1ddc9' : '#c7ad9e';
+            ctx.fillStyle = M(lit ? '#f1ddc9' : '#c7ad9e');
             ctx.fillRect(fx, fy, 2, 1);
             ctx.fillRect(fx + (fl > 0 ? 0 : 1), fy - 1, 1, 1);
             if (f.size === 2 && fl > 0.2) {
-              ctx.fillStyle = lit ? '#e3c0b4' : '#a98d84';
+              ctx.fillStyle = M(lit ? '#e3c0b4' : '#a98d84');
               ctx.fillRect(fx + 1, fy + 1, 1, 1);
             }
           } else {
-            ctx.fillStyle = lit ? '#f6efd0' : '#c2bfa0';
+            ctx.fillStyle = M(lit ? '#f6efd0' : '#c2bfa0');
             ctx.fillRect(fx, fy, 1, 1);
-            ctx.fillStyle = lit ? '#c4bb90' : '#8f917a';
+            ctx.fillStyle = M(lit ? '#c4bb90' : '#8f917a');
             ctx.fillRect(fx + (fl > 0 ? -1 : 1), fy - 1, 1, 1);
             ctx.fillRect(fx + (fl > 0 ? -2 : 2), fy, 1, 1);
           }
@@ -2690,16 +2708,16 @@
             const by = Math.round(25 + b.dy + Math.sin(t * 0.5 + b.ph) * 1.4 - (base - 262) * 0.04);
             if (bx < 256 || bx > 336 || by < 6 || by > 44) continue;
             const flap = Math.sin(t * b.wing + b.ph);
-            ctx.fillStyle = flap > -0.1 ? '#3d5c50' : '#4a6a5c';
+            ctx.fillStyle = M(flap > -0.1 ? '#3d5c50' : '#4a6a5c');
             if (Math.abs(flap) < 0.28) {
               // planeo: alas en V suave, más cerrada
-              ctx.fillStyle = '#47665a';
+              ctx.fillStyle = M('#47665a');
               ctx.fillRect(bx - 1, by, 1, 1);
               ctx.fillRect(bx + 1, by, 1, 1);
-              ctx.fillStyle = '#557567';
+              ctx.fillStyle = M('#557567');
               ctx.fillRect(bx, by + 1, 1, 1);
               if (b.big) {
-                ctx.fillStyle = '#47665a';
+                ctx.fillStyle = M('#47665a');
                 ctx.fillRect(bx - 2, by - 1, 1, 1);
                 ctx.fillRect(bx + 2, by - 1, 1, 1);
               }
@@ -2707,13 +2725,13 @@
               // aleteo ascendente: V clara con el cuerpo en el vértice
               ctx.fillRect(bx - 1, by, 1, 1);
               ctx.fillRect(bx + 1, by, 1, 1);
-              ctx.fillStyle = '#547467';
+              ctx.fillStyle = M('#547467');
               ctx.fillRect(bx, by, 1, 1);
-              ctx.fillStyle = '#47665a';
+              ctx.fillStyle = M('#47665a');
               ctx.fillRect(bx - 2, by - 1, 1, 1);
               ctx.fillRect(bx + 2, by - 1, 1, 1);
               if (b.big) {
-                ctx.fillStyle = '#547467';
+                ctx.fillStyle = M('#547467');
                 ctx.fillRect(bx - 3, by - 2, 1, 1);
                 ctx.fillRect(bx + 3, by - 2, 1, 1);
               }
@@ -2721,13 +2739,13 @@
               // aleteo descendente: alas en arco invertido
               ctx.fillRect(bx - 1, by + 1, 1, 1);
               ctx.fillRect(bx + 1, by + 1, 1, 1);
-              ctx.fillStyle = '#547467';
+              ctx.fillStyle = M('#547467');
               ctx.fillRect(bx, by, 1, 1);
-              ctx.fillStyle = '#47665a';
+              ctx.fillStyle = M('#47665a');
               ctx.fillRect(bx - 2, by + 2, 1, 1);
               ctx.fillRect(bx + 2, by + 2, 1, 1);
               if (b.big) {
-                ctx.fillStyle = '#547467';
+                ctx.fillStyle = M('#547467');
                 ctx.fillRect(bx - 3, by + 2, 1, 1);
                 ctx.fillRect(bx + 3, by + 2, 1, 1);
               }
@@ -2741,25 +2759,25 @@
           const y = Math.round(b.ay + Math.cos(t * b.s2 + b.ph) * b.ry + Math.sin(t * b.s1 * 1.7 + b.ph * 0.6) * 2.2);
           const fl = Math.sin(t * b.wing + b.ph * 3.1);
           if (fl > 0.25) {
-            ctx.fillStyle = b.colA;
+            ctx.fillStyle = M(b.colA);
             ctx.fillRect(x - 2, y - 1, 2, 1);
             ctx.fillRect(x + 1, y - 1, 2, 1);
-            ctx.fillStyle = b.colB;
+            ctx.fillStyle = M(b.colB);
             ctx.fillRect(x - 1, y, 1, 1);
             ctx.fillRect(x + 1, y, 1, 1);
           } else if (fl < -0.25) {
-            ctx.fillStyle = b.colB;
+            ctx.fillStyle = M(b.colB);
             ctx.fillRect(x - 2, y, 2, 1);
             ctx.fillRect(x + 1, y, 2, 1);
-            ctx.fillStyle = b.colA;
+            ctx.fillStyle = M(b.colA);
             ctx.fillRect(x - 2, y + 1, 1, 1);
             ctx.fillRect(x + 2, y + 1, 1, 1);
           } else {
-            ctx.fillStyle = b.colB;
+            ctx.fillStyle = M(b.colB);
             ctx.fillRect(x - 1, y, 1, 1);
             ctx.fillRect(x + 1, y, 1, 1);
           }
-          ctx.fillStyle = '#2b2f26';
+          ctx.fillStyle = M('#2b2f26');
           ctx.fillRect(x, y, 1, 1);
         }
 
@@ -2770,7 +2788,7 @@
           const hd = Math.cos(t * d.s1 + d.ph) >= 0 ? 1 : -1;
           const wf = Math.sin(t * 21 + d.ph);
           ctx.globalAlpha = 0.78;
-          ctx.fillStyle = d.wing;
+          ctx.fillStyle = M(d.wing);
           if (wf > 0.1) {
             const wUp = wf > 0.62 ? 2 : 1;
             ctx.fillRect(x - 1, y - wUp, 2, 1);
@@ -2785,17 +2803,17 @@
           }
           ctx.globalAlpha = 1;
           // abdomen segmentado
-          ctx.fillStyle = '#1f6a78';
+          ctx.fillStyle = M('#1f6a78');
           ctx.fillRect(x - hd * 2, y + 1, 2, 1);
-          ctx.fillStyle = '#5cc0bf';
+          ctx.fillStyle = M('#5cc0bf');
           ctx.fillRect(x - hd * 2, y, 1, 1);
           ctx.fillRect(x - hd, y, 1, 1);
           // tórax y cabeza con brillo
-          ctx.fillStyle = '#2f8d96';
+          ctx.fillStyle = M('#2f8d96');
           ctx.fillRect(x, y, 1, 1);
-          ctx.fillStyle = '#0f3038';
+          ctx.fillStyle = M('#0f3038');
           ctx.fillRect(x + hd, y, 1, 1);
-          ctx.fillStyle = '#a6e6da';
+          ctx.fillStyle = M('#a6e6da');
           ctx.fillRect(x + hd, y - 1, 1, 1);
         }
 
@@ -2803,7 +2821,7 @@
         for (const m of motes) {
           const g = 0.5 + 0.5 * Math.sin(t * m.tw + m.ph);
           const la = m.raw * clamp(0.34 + lightAt(m.x, m.y) * 0.95, 0, 1);
-          const lum = g * la;
+          const lum = g * la + react * 0.14 * la;
           if (lum < 0.24) continue;
           const x = Math.round(m.x + Math.sin(t * m.sp + m.ph) * m.rx + Math.sin(t * m.sp * 0.31 + m.ph * 2.3) * 1.5);
           const y = Math.round(m.y + Math.cos(t * m.sp * 0.8 + m.ph * 1.7) * m.ry + Math.sin(t * m.sp * 0.53 + m.ph) * 1.2);
@@ -2812,27 +2830,29 @@
           ctx.globalAlpha = clamp((lum - 0.2) * 2.1, 0, 1) * (m.cool ? 0.75 : 0.95);
           ctx.drawImage(halo, x - hr, y - hr);
           ctx.globalAlpha = 1;
-          if (m.cool) ctx.fillStyle = lum > 0.6 ? '#eaf7e8' : '#bfe0cf';
-          else ctx.fillStyle = lum > 0.62 ? '#fff5cc' : '#e9d391';
+          if (m.cool) ctx.fillStyle = M(lum > 0.6 ? '#eaf7e8' : '#bfe0cf');
+          else ctx.fillStyle = M(lum > 0.62 ? '#fff5cc' : '#e9d391');
           ctx.fillRect(x, y, 1, 1);
           if (m.size === 2 && lum > 0.52) {
-            ctx.fillStyle = m.cool ? '#8fb8a8' : '#b7a468';
+            ctx.fillStyle = M(m.cool ? '#8fb8a8' : '#b7a468');
             ctx.fillRect(x - 1, y, 1, 1);
             ctx.fillRect(x + 1, y, 1, 1);
           }
         }
 
         // luciérnagas tenues en la penumbra
-        for (const f of fireflies) {
-          const blink = Math.pow(0.5 + 0.5 * Math.sin(t * f.bl * 2.2 + f.ph * 3), 2.2);
-          if (blink < 0.2) continue;
-          const x = Math.round(f.x + Math.sin(t * f.sp + f.ph) * f.rx);
-          const y = Math.round(f.y + Math.cos(t * f.sp * 0.7 + f.ph * 1.9) * f.ry);
-          ctx.globalAlpha = blink * 0.85;
-          ctx.drawImage(HALO_FIRE, x - 3, y - 3);
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = blink > 0.5 ? '#e6f0a6' : '#a3b878';
-          ctx.fillRect(x, y, 1, 1);
+        if (ffScale > 0.02) {
+          for (const f of fireflies) {
+            const blink = Math.pow(0.5 + 0.5 * Math.sin(t * f.bl * 2.2 + f.ph * 3), 2.2);
+            if (blink < 0.2) continue;
+            const x = Math.round(f.x + Math.sin(t * f.sp + f.ph) * f.rx * (1 + react * 0.25));
+            const y = Math.round(f.y + Math.cos(t * f.sp * 0.7 + f.ph * 1.9) * f.ry + react * Math.sin(t * 2 + f.ph) * 1.5);
+            ctx.globalAlpha = blink * 0.85 * clamp(ffScale, 0, 1);
+            ctx.drawImage(HALO_FIRE, x - 3, y - 3);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = M(blink > 0.5 ? '#e6f0a6' : '#a3b878');
+            ctx.fillRect(x, y, 1, 1);
+          }
         }
 
         // espadañas y juncos de las orillas
@@ -2845,16 +2865,16 @@
             const u = k / len;
             const px = Math.round(r.x + (r.lean + sway) * u * u + Math.sin(u * 2.2 + r.ph) * 0.6);
             const py = r.y - k;
-            ctx.fillStyle = u > 0.78
+            ctx.fillStyle = M(u > 0.78
               ? (r.lit ? '#8d7443' : '#4f3f2a')
               : u > 0.4
                 ? (r.lit ? '#3c6a4c' : '#173d32')
-                : (r.lit ? '#264f3d' : '#0f2c28');
+                : (r.lit ? '#264f3d' : '#0f2c28'));
             ctx.fillRect(px, py, 1, 1);
             if (k === Math.floor(len * 0.4)) {
               // hoja lateral arqueada
               const dir = r.lean >= 0 ? -1 : 1;
-              ctx.fillStyle = r.lit ? '#427354' : '#1b4637';
+              ctx.fillStyle = M(r.lit ? '#427354' : '#1b4637');
               for (let j = 1; j <= 4; j++) {
                 ctx.fillRect(px + dir * j, py - Math.round(j * j * 0.16) + (j > 2 ? 1 : 0), 1, 1);
               }
@@ -2867,13 +2887,13 @@
           if (r.head) {
             // espiga cilíndrica con brillo y punta seca
             const hx = tipX, hy = tipY - 3;
-            ctx.fillStyle = r.lit ? '#6d5636' : '#3a2c1e';
+            ctx.fillStyle = M(r.lit ? '#6d5636' : '#3a2c1e');
             ctx.fillRect(hx, hy + 1, 2, 3);
             ctx.fillRect(hx, hy, 1, 1);
             ctx.fillRect(hx, hy + 4, 1, 1);
-            ctx.fillStyle = r.lit ? '#b8965d' : '#5f4b30';
+            ctx.fillStyle = M(r.lit ? '#b8965d' : '#5f4b30');
             ctx.fillRect(hx + (r.lit ? 1 : 0), hy + 2, 1, 2);
-            ctx.fillStyle = r.lit ? '#dcc084' : '#7c6441';
+            ctx.fillStyle = M(r.lit ? '#dcc084' : '#7c6441');
             ctx.fillRect(hx, hy - 1, 1, 1);
           }
         }
@@ -2886,7 +2906,7 @@
             const u = k / len;
             const px = Math.round(b.x + (b.lean + sway) * u * u);
             const py = b.y - k;
-            ctx.fillStyle = k > len * 0.62 && b.lit ? '#7f9455' : k > len * 0.4 ? '#0d2a26' : '#06181b';
+            ctx.fillStyle = M(k > len * 0.62 && b.lit ? '#7f9455' : k > len * 0.4 ? '#0d2a26' : '#06181b');
             ctx.fillRect(px, py, 1, 1);
           }
         }
