@@ -1,0 +1,20 @@
+from PIL import Image
+im = Image.open('/tmp/opencode/shots/prop-arroyo.png')
+sx = im.width/384; sy = im.height/216
+def crop(name,x0,y0,x1,y1,scale=5):
+    c = im.crop((int(x0*sx),int(y0*sy),int(x1*sx),int(y1*sy)))
+    c = c.resize((c.width*scale,c.height*scale), Image.NEAREST)
+    c.save(f'/tmp/opencode/shots/r6-arroyo-{name}.png')
+crop('full', 0, 0, 384, 216, 4)
+crop('farL', 0, 70, 150, 140, 7)
+crop('farR', 250, 0, 384, 130, 7)
+crop('gap', 240, 0, 340, 110, 9)
+crop('trunkL', 40, 20, 130, 170, 8)
+crop('trunkR', 230, 20, 330, 150, 8)
+crop('mid', 100, 112, 290, 182, 8)
+crop('waterTop', 170, 112, 250, 165, 12)
+crop('waterBot', 110, 165, 250, 216, 8)
+crop('fgL', 0, 110, 80, 216, 10)
+crop('fgR', 310, 110, 384, 216, 10)
+crop('groundL', 40, 122, 170, 170, 10)
+crop('groundR', 225, 118, 340, 172, 10)

@@ -1,0 +1,22 @@
+const puppeteer = require('/home/rpalencia/.local/lib/node_modules/capture-website-cli/node_modules/puppeteer');
+const CHROME = '/home/rpalencia/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const id = process.argv[2] || 'lago';
+  const name = process.argv[3] || id;
+  const w = Number(process.argv[4] || 1440), h = Number(process.argv[5] || 810);
+  const anim = process.argv[6] === 'anim';
+  const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
+  const p = await b.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+  await p.goto(`http://127.0.0.1:5173/propuestas/?v=${id}${anim ? '' : '&still=1'}`, { waitUntil: 'load', timeout: 30000 });
+  await sleep(1200);
+  await p.evaluate(() => { const c = document.getElementById('chrome'); if (c) c.style.display = 'none'; });
+  await sleep(200);
+  await p.screenshot({ path: `/tmp/opencode/shots/prop-${name}.png` });
+  console.log(JSON.stringify({ id, errors }));
+  await b.close();
+})();
