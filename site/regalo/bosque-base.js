@@ -679,4 +679,97 @@
     beamDx: BEAM_DX,
     render,
   };
+
+  /* ---------- anclas lógicas de la escena (contrato .agents/contracts.md §4) ----------
+     Coordenadas en lienzo 384×216. Las consumen vida.js / vida-anclas.js (IA 2).
+     Se exponen en runtime como REGALO.anclas; R.bosque sigue siendo la geometría viva. */
+  R.anclas = {
+    lienzo: { w: W, h: H },
+    arroyo: {
+      yFar: Y_FAR,
+      /* polilínea del cauce: [y, cx, semiancho] */
+      knots: STREAM_KNOTS.map((k) => ({ y: k[0], cx: k[1], hw: k[2] })),
+      streamAt,
+      inWater,
+      onLand,
+      boca: { x: 205, y: 124 },
+      centro: { x: 190, y: 170 },
+      poza: { x: 174, y: 204, rx: 62, ry: 12 },
+    },
+    claro: {
+      centro: { x: 285, y: 20 },
+      apertura: { x0: 250, x1: 316, y0: 0, y1: 108 },
+      lobulo: { x: 262, y: 92, rx: 74, ry: 42 },
+      haces: SHAFTS.map((b) => ({ x0: b.x0, y0: b.y0, yEnd: b.yEnd })),
+      beamDx: BEAM_DX,
+      manchasSol: [
+        { x: 197, y: 161, rx: 30, ry: 24 },
+        { x: 268, y: 142, rx: 38, ry: 16 },
+      ],
+      moteado: [
+        { x: 286, y: 152, rx: 36, ry: 18 },
+        { x: 92, y: 136, rx: 24, ry: 11 },
+        { x: 226, y: 126, rx: 22, ry: 11 },
+      ],
+    },
+    setas: {
+      /* racimos rojos de la referencia (kind 0 = sombrero rojo) */
+      rojas: [
+        { x: 54, y: 207, x0: 47, x1: 62, y0: 200, y1: 212, n: 3, kind: 0 },
+        { x: 321, y: 180, x0: 313, x1: 330, y0: 175, y1: 185, n: 3, kind: 0 },
+      ],
+      /* racimos secundarios sugeridos en riberas y pradera (kind 1 = bioluminiscente) */
+      riberas: [
+        { x: 60, y: 134, n: 3, kind: 1 },
+        { x: 100, y: 164, n: 2, kind: 0 },
+        { x: 236, y: 146, n: 2, kind: 1 },
+        { x: 292, y: 192, n: 4, kind: 0 },
+        { x: 152, y: 132, n: 2, kind: 1 },
+      ],
+      /* seta/estrella especial (kind 2 = destello de estrella fugaz) */
+      especial: { x: 250, y: 178 },
+      /* hongos de repisa ya pintados en la base (solo referencia, no interactivos) */
+      repisas: [
+        { x: 20, y0: 106, y1: 122, lado: 'izq' },
+        { x: 350, y0: 120, y1: 140, lado: 'der' },
+      ],
+    },
+    piedra: { x: 72, y: 179, x0: 65, x1: 79, y0: 160, y1: 197 },
+    tronco: { x0: 28, x1: 112, y0: 122, y1: 148, alto: 131, ardilla: { x: 81, y: 126 } },
+    pradera: {
+      region: { x0: 238, x1: 350, y0: 120, y1: 200 },
+      flores: [
+        { x: 252, y: 162, kind: 0 },
+        { x: 276, y: 158, kind: 1 },
+        { x: 294, y: 150, kind: 0 },
+        { x: 330, y: 138, kind: 2 },
+        { x: 348, y: 128, kind: 0 },
+        { x: 246, y: 186, kind: 2 },
+        { x: 282, y: 190, kind: 1 },
+      ],
+    },
+    puente: { x0: 186, x1: 228, y0: 106, y1: 126, centro: { x: 207, y: 115 } },
+    ciervo: {
+      x: 157,
+      y: 112,
+      x0: 144,
+      x1: 175,
+      y0: 96,
+      y1: 124,
+      hocico: { x: 171, y: 119 },
+    },
+    luciernagas: {
+      x: 262,
+      y: 146,
+      radio: 22,
+      zona: { x0: 235, x1: 300, y0: 122, y1: 172 },
+    },
+    rana: {
+      x: 147,
+      y: 197,
+      orilla: { x0: 125, x1: 220, y0: 185, y1: 205 },
+      salto: { x: 176, y: 186 },
+    },
+    caracol: { x: 86, y: 152 },
+  };
 })();
