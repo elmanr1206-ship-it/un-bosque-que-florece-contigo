@@ -9,7 +9,6 @@
   const S = window.SOLAZ;
   const W = 384;
   const H = 216;
-  const Y_FAR = 112;
   const TAU = Math.PI * 2;
 
   function clamp(v, a, b) {
@@ -38,8 +37,121 @@
     };
   }
 
+  /* PRNG sembrado para toda la vida (determinista con ?still=1) */
+  let rnd = rng(0x5eed1a);
+
+  /* Anclas de respaldo (contrato .agents/contracts.md §4) cuando
+     vida-anclas.js no está cargado; se prefieren R.anclas / R.bosque. */
+  const FALLBACK = {
+    rojas: [
+      [54, 207, 3, 0],
+      [321, 180, 3, 0],
+    ],
+    riberas: [
+      [60, 134, 3, 1],
+      [100, 164, 2, 0],
+      [236, 146, 2, 1],
+      [292, 192, 4, 0],
+      [152, 132, 2, 1],
+    ],
+    especial: { x: 250, y: 178, n: 1, kind: 2 },
+    flores: [
+      [252, 162, 0],
+      [276, 158, 1],
+      [294, 150, 0],
+      [330, 138, 2],
+      [348, 128, 0],
+      [246, 186, 2],
+      [282, 190, 1],
+    ],
+    rana: {
+      x: 147,
+      y: 197,
+      salto: [176, 186],
+      orilla: { x0: 125, x1: 220, y0: 185, y1: 205 },
+    },
+    luciernagas: {
+      centro: [262, 146],
+      radio: 22,
+      zona: [235, 122, 300, 172],
+      iniciales: [
+        [278, 142],
+        [246, 142],
+      ],
+    },
+    caracol: [86, 152],
+  };
+
+  function pairOf(v, fx, fy) {
+    if (Array.isArray(v)) return [v[0], v[1]];
+    if (v && typeof v === 'object') return [v.x, v.y];
+    return [fx, fy];
+  }
+
+  function inlineAnclas(built) {
+    const A = R.anclas || null;
+    const b = R.bosque || null;
+    const sm = A && A.setas ? A.setas : null;
+    const mkShroom = (s) =>
+      Array.isArray(s)
+        ? { x: s[0], y: s[1], n: s[2] == null ? 1 : s[2], kind: s[3] == null ? 0 : s[3] }
+        : { x: s.x, y: s.y, n: s.n == null ? 1 : s.n, kind: s.kind == null ? 0 : s.kind };
+    const rojas = (sm && sm.rojas ? sm.rojas : FALLBACK.rojas).map(mkShroom);
+    const riberas = (sm && sm.riberas ? sm.riberas : FALLBACK.riberas).map(mkShroom);
+    const especial = mkShroom((sm && sm.especial) || FALLBACK.especial);
+    const pSrc = (A && A.pradera && A.pradera.flores) || FALLBACK.flores;
+    const flores = pSrc.map((f) =>
+      Array.isArray(f)
+        ? { x: f[0], y: f[1], kind: f[2] == null ? 0 : f[2] }
+        : { x: f.x, y: f.y, kind: f.kind == null ? 0 : f.kind },
+    );
+    const rSrc = (A && A.rana) || FALLBACK.rana;
+    const rOr = rSrc.orilla || FALLBACK.rana.orilla;
+    const orilla = Array.isArray(rOr)
+      ? { x0: rOr[0], y0: rOr[1], x1: rOr[2], y1: rOr[3] }
+      : rOr;
+    const salto = pairOf(rSrc.salto, 176, 186);
+    const lSrc = (A && A.luciernagas) || FALLBACK.luciernagas;
+    const centro = lSrc.centro ? pairOf(lSrc.centro, 262, 146) : pairOf(lSrc, 262, 146);
+    const lz = lSrc.zona || FALLBACK.luciernagas.zona;
+    const zona = Array.isArray(lz) ? lz.slice(0, 4) : [lz.x0, lz.y0, lz.x1, lz.y1];
+    const iniciales =
+      lSrc.iniciales && lSrc.iniciales.length === 2
+        ? lSrc.iniciales.map((p) => pairOf(p, centro[0], centro[1]))
+        : FALLBACK.luciernagas.iniciales.map((p) => [p[0], p[1]]);
+    const caracol = pairOf(A && A.caracol, 86, 152);
+    const yFar = 120;
+    const aArroyo = (A && A.arroyo) || null;
+    const inW =
+      (aArroyo && typeof aArroyo.inWater === 'function' && aArroyo.inWater) ||
+      (b && typeof b.inWater === 'function' && b.inWater) ||
+      (built && typeof built.inWater === 'function' && built.inWater) ||
+      function (x, y) {
+        if (y < yFar || y >= H) return false;
+        const yi = clamp(Math.round(y), 0, H - 1);
+        const cx = (built && built.SCX) || (geo && geo.SCX) || null;
+        const hw = (built && built.SHW) || (geo && geo.SHW) || null;
+        if (!cx || !hw) return false;
+        return Math.abs(x - cx[yi]) < hw[yi] - 1;
+      };
+    return {
+      arroyo: { yFar, inWater: inW },
+      setas: { rojas, riberas, especial },
+      flores,
+      rana: { x: rSrc.x, y: rSrc.y, salto, orilla },
+      luciernagas: {
+        centro,
+        radio: lSrc.radio == null ? 22 : lSrc.radio,
+        zona,
+        iniciales,
+      },
+      caracol,
+    };
+  }
+
   let geo = null;
   let pal = null;
+  let anclas = null;
   let halo = null;
   let skymask = null;
 
@@ -58,7 +170,7 @@
     { x: 0, y: 0, ph: 2.1, bl: 0.9 },
   ];
   const fox = { active: false, x: 0, dir: 1, t: 0, idle: 0, done: false };
-  const frog = { x: 244, y: 156, jumping: false, j: 0, sx: 0, sy: 0, tx: 0, ty: 0, wait: 0 };
+  const frog = { x: 147, y: 197, jumping: false, j: 0, sx: 0, sy: 0, tx: 0, ty: 0, wait: 0 };
   const hum = { active: false, x: 0, y: 0, tx: 0, ty: 0, t: 0, fl: -1, phase: 0, timer: 8 };
   const shoot = { active: false, t0: 0, dur: 0.8, x0: 0, y0: 0, x1: 0, y1: 0, next: 35, cooled: 0 };
   const flyState = {
@@ -90,7 +202,7 @@
   let breathDark = null;
   let wisps = [];
   const toneCache = new Map();
-  const snail = { x: 112, y: 186, hide: 0, target: 0 };
+  const snail = { x: 86, y: 152, hide: 0, target: 0, homeX: 86, homeY: 152 };
   const morpho = {
     x: 100,
     y: 120,
@@ -103,7 +215,7 @@
     flee: 0,
     cool: 0,
     vis: 0,
-    ph: Math.random() * TAU,
+    ph: rnd() * TAU,
   };
   const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   function bay(x, y) {
@@ -111,6 +223,24 @@
   }
 
   function init(built) {
+    rnd = rng(0x5eed1a);
+    anclas =
+      R.vidaAnclas && typeof R.vidaAnclas.resolve === 'function'
+        ? R.vidaAnclas.resolve(R, built)
+        : inlineAnclas(built);
+    frog.x = anclas.rana.x;
+    frog.y = anclas.rana.y;
+    frog.tx = anclas.rana.salto[0];
+    frog.ty = anclas.rana.salto[1];
+    frog.jumping = false;
+    frog.j = 0;
+    frog.wait = 0;
+    snail.x = anclas.caracol[0];
+    snail.y = anclas.caracol[1];
+    snail.homeX = snail.x;
+    snail.homeY = snail.y;
+    snail.hide = 0;
+    snail.target = 0;
     geo = {
       SCX: built.SCX,
       SHW: built.SHW,
@@ -146,9 +276,9 @@
     }
     hc.putImageData(hd, 0, 0);
 
-    const rnd = rng(0x1f0e57);
+    const rrRain = rng(0x1f0e57);
     for (let i = 0; i < RAIN_N; i++) {
-      rain.push({ x: rnd() * W, y: rnd() * H, sp: 150 + rnd() * 190, len: 1 + Math.floor(rnd() * 3), ph: rnd() * TAU });
+      rain.push({ x: rrRain() * W, y: rrRain() * H, sp: 150 + rrRain() * 190, len: 1 + Math.floor(rrRain() * 3), ph: rrRain() * TAU });
     }
     for (let i = 0; i < RINGS_N; i++) rings.push({ on: false, x: 0, y: 0, age: 0, life: 1, max: 10, warm: false });
     for (let i = 0; i < SPORES_N; i++) spores.push({ on: false, x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 1, ph: 0, kind: 0 });
@@ -180,45 +310,26 @@
       while (!geo.onLand(f.x, f.y, 5) && f.y < H - 6) f.y += 3;
     }
 
-    /* flores: anturios, heliconias y orquídeas */
-    const fdefs = [
-      [44, 166, 0, 0.9],
-      [86, 150, 1, 1.0],
-      [130, 194, 0, 1.0],
-      [240, 152, 0, 0.95],
-      [318, 148, 2, 0.9],
-      [362, 188, 0, 1.0],
-      [72, 190, 2, 0.85],
-    ];
-    flowers = fdefs.map((d, i) => ({
-      x: d[0],
-      kind: d[2],
-      sc: d[3],
-      y: Math.max(geo.gy[d[0]] + 4, d[1]),
+    /* flores: anturios, heliconias y orquídeas sobre las anclas de IA1 */
+    const fsc = [0.95, 1.0, 0.98, 0.9, 1.0, 0.88, 0.92];
+    flowers = anclas.flores.map((fl, i) => ({
+      x: fl.x,
+      y: fl.y,
+      kind: fl.kind,
+      sc: fsc[i % fsc.length],
       open: 0,
       target: 0,
       ph: i * 2.3,
       sway: 0,
     }));
-    for (const fl of flowers) {
-      while (!geo.onLand(fl.x, fl.y, 5) && fl.y < H - 5) fl.y += 3;
-    }
 
-    /* setas: racimos en las riberas */
-    const sdefs = [
-      [60, 134, 3, 0],
-      [100, 160, 2, 1],
-      [236, 142, 2, 0],
-      [290, 192, 4, 1],
-      [330, 166, 3, 0],
-      [352, 198, 3, 1],
-      [152, 132, 2, 1],
-      [272, 206, 3, 0],
-    ];
+    /* setas: racimos rojos, de ribera y la seta estrella sobre las anclas */
+    const sdefs = anclas.setas.rojas.concat(anclas.setas.riberas, [anclas.setas.especial]);
     shrooms = sdefs.map((d, i) => {
+      const n = d.n == null ? 1 : d.n;
       const rr = rng(i * 977 + 13);
       const offs = [];
-      for (let k = 0; k < d[2]; k++) {
+      for (let k = 0; k < n; k++) {
         offs.push(
           k === 0
             ? [0, 0, 1]
@@ -226,30 +337,23 @@
         );
       }
       return {
-        x: d[0],
-        y: Math.max(geo.gy[d[0]] + 3, d[1]),
-        n: d[2],
-        kind: d[3],
+        x: d.x,
+        y: d.y,
+        n,
+        kind: d.kind == null ? 0 : d.kind,
         ph: i * 1.9,
         puff: 0,
         seed: i * 977 + 13,
         offs,
       };
     });
-    for (const sh of shrooms) {
-      while (!geo.onLand(sh.x, sh.y, 4) && sh.y < H - 4) sh.y += 3;
-    }
 
-    // posición inicial de las luciérnagas
-    const fx = 262;
-    const fy = 142;
-    flies[0].x = fx + 16;
-    flies[0].y = fy;
-    flies[1].x = fx - 16;
-    flies[1].y = fy;
-
-    // caracol: en la hoja de la ribera izquierda
-    while (!geo.onLand(snail.x, snail.y, 3) && snail.y < H - 8) snail.y += 2;
+    // posición inicial de las luciérnagas (ancla del claro)
+    const lc = anclas.luciernagas;
+    flies[0].x = lc.iniciales[0][0];
+    flies[0].y = lc.iniciales[0][1];
+    flies[1].x = lc.iniciales[1][0];
+    flies[1].y = lc.iniciales[1][1];
 
     // velos tramados (niebla y respiración) y jirones de niebla.
     // El alfa se atenúa en las zonas en sombra (lightAt bajo) para que la
@@ -308,8 +412,11 @@
   }
 
   function inWater(x, y) {
-    if (y < Y_FAR + 1 || y >= H - 1) return false;
-    const yi = y | 0;
+    if (anclas && anclas.arroyo && typeof anclas.arroyo.inWater === 'function') {
+      return !!anclas.arroyo.inWater(x, y);
+    }
+    if (y < 120 || y >= H) return false;
+    const yi = clamp(Math.round(y), 0, H - 1);
     return Math.abs(x - geo.SCX[yi]) < geo.SHW[yi] - 1;
   }
   function waterX(y, u) {
@@ -340,7 +447,7 @@
       p.vy = vy;
       p.age = 0;
       p.life = life || 1.4;
-      p.ph = Math.random() * TAU;
+      p.ph = rnd() * TAU;
       p.kind = kind || 0;
       return;
     }
@@ -351,10 +458,10 @@
       f.on = true;
       f.x = x;
       f.y = y;
-      f.vy = 10 + Math.random() * 8;
-      f.sway = 0.8 + Math.random() * 1.1;
-      f.ph = Math.random() * TAU;
-      f.rot = Math.random() * 3;
+      f.vy = 10 + rnd() * 8;
+      f.sway = 0.8 + rnd() * 1.1;
+      f.ph = rnd() * TAU;
+      f.rot = rnd() * 3;
       f.age = 0;
       f.kind = kind;
       f.big = !!big;
@@ -390,38 +497,42 @@
       const hy = lerp(shoot.y0, shoot.y1, u);
       if (Math.hypot(x - hx, y - hy) < 14) {
         shoot.active = false;
-        const wx = 250;
-        const wy = 178;
+        const ea = anclas.setas.especial;
+        const wx = ea.x;
+        const wy = ea.y;
         ring(wx, wy, 12, 1.4, true);
         for (let i = 0; i < 9; i++) {
-          spore(wx + (Math.random() * 16 - 8), wy - 2 - Math.random() * 6, (Math.random() - 0.5) * 10, -8 - Math.random() * 10, 1.6, 2);
+          spore(wx + (rnd() * 16 - 8), wy - 2 - rnd() * 6, (rnd() - 0.5) * 10, -8 - rnd() * 10, 1.6, 2);
         }
         return;
       }
     }
-    // setas → esporas
+    // setas → esporas (la seta estrella, kind 2, libera esporas doradas)
     for (const sh of shrooms) {
       if (Math.hypot(x - sh.x, y - (sh.y - 3)) < 12) {
         sh.puff = 1;
-        for (let i = 0; i < 6; i++) {
-          spore(sh.x + (Math.random() * 8 - 4), sh.y - 4 - Math.random() * 3, (Math.random() - 0.5) * 8, -6 - Math.random() * 8, 1.5, 0);
+        const star = sh.kind === 2;
+        for (let i = 0; i < (star ? 9 : 6); i++) {
+          spore(sh.x + (rnd() * 8 - 4), sh.y - 4 - rnd() * 3, (rnd() - 0.5) * 8, -6 - rnd() * 8, 1.5, star ? 2 : 0);
         }
+        if (star) ring(sh.x, sh.y, 12, 1.4, true);
+        break;
       }
     }
-    // rana → salto
+    // rana → salto hacia el ancla de salto
     if (snapWeights.lluvia > 0.3 && !frog.jumping && frog.wait <= 0) {
       if (Math.hypot(x - frog.x, y - (frog.y - 2)) < 12) {
         frog.jumping = true;
         frog.j = 0;
         frog.sx = frog.x;
         frog.sy = frog.y;
-        frog.tx = waterX(166, -0.15);
-        frog.ty = 168;
+        frog.tx = anclas.rana.salto[0];
+        frog.ty = anclas.rana.salto[1];
       }
     }
     // agua → onda + pez que huye
     if (inWater(x, y)) {
-      ring(x, y, 7 + Math.random() * 4, 1.0, false);
+      ring(x, y, 7 + rnd() * 4, 1.0, false);
       for (const f of fish) {
         if (Math.hypot(x - f.x, y - f.y) < 26) {
           f.dart = 1.2;
@@ -457,7 +568,7 @@
         const dFly = Math.hypot(morpho.x - fx, morpho.y - fy);
         if (dPtr < 28 || dFly < 22) continue;
       }
-      const score = fl.open * 1.5 + Math.random() * 0.8 - Math.hypot(fl.x - morpho.x, fl.y - morpho.y) / 300;
+      const score = fl.open * 1.5 + rnd() * 0.8 - Math.hypot(fl.x - morpho.x, fl.y - morpho.y) / 300;
       if (score > bestScore) {
         bestScore = score;
         best = i;
@@ -510,12 +621,12 @@
       d.y += d.sp * dt * (rainAmt > 0.55 ? 1.35 : 0.8);
       d.x += d.sp * slant * dt;
       if (d.y > H + 4) {
-        d.y = -4 - Math.random() * 12;
-        d.x = Math.random() * (W + 40) - 30;
-        if (inWater(d.x, 150) && Math.random() < 0.4) {
-          const wy = 120 + Math.random() * 92;
-          const wx = waterX(wy, Math.random() * 1.6 - 0.8);
-          if (rainAmt > 0.5 || Math.random() < 0.3) ring(wx, wy, 4 + Math.random() * 3, 0.6, false);
+        d.y = -4 - rnd() * 12;
+        d.x = rnd() * (W + 40) - 30;
+        if (inWater(d.x, 150) && rnd() < 0.4) {
+          const wy = 120 + rnd() * 92;
+          const wx = waterX(wy, rnd() * 1.6 - 0.8);
+          if (rainAmt > 0.5 || rnd() < 0.3) ring(wx, wy, 4 + rnd() * 3, 0.6, false);
         }
       }
       if (d.x > W + 10) d.x -= W + 20;
@@ -567,9 +678,9 @@
       const d = Math.hypot(dx, dy);
       if (d < 3) {
         if (f.dart <= 0) {
-          const ty = clamp(126 + Math.random() * 80, 124, 208);
+          const ty = clamp(126 + rnd() * 80, 124, 208);
           f.ty = ty;
-          f.tx = waterX(ty, Math.random() * 1.3 - 0.65);
+          f.tx = waterX(ty, rnd() * 1.3 - 0.65);
           f.s = f.tx > f.x ? 1 : -1;
         }
       } else {
@@ -579,7 +690,7 @@
         if (Math.abs(dx) > 0.5) f.s = dx > 0 ? 1 : -1;
       }
       // mantener dentro del cauce
-      const yi = clamp(f.y | 0, Y_FAR + 2, H - 2);
+      const yi = clamp(f.y | 0, (anclas ? anclas.arroyo.yFar : 120) + 2, H - 2);
       const hw = Math.max(2, geo.SHW[yi] - 5);
       const cx = geo.SCX[yi];
       f.x = clamp(f.x, cx - hw, cx + hw);
@@ -616,8 +727,8 @@
     const sNear = ptr.inside && Math.hypot(ptr.x - snail.x, ptr.y - (snail.y - 4)) < 22;
     snail.target = sNear ? 1 : 0;
     snail.hide += (snail.target - snail.hide) * Math.min(1, dt * 5);
-    if (snail.hide > 0.92 && snail.x < 121) snail.x += 0.8 * dt;
-    else if (snail.hide < 0.15 && snail.x > 103) snail.x -= 0.25 * dt;
+    if (snail.hide > 0.92 && snail.x < snail.homeX + 14) snail.x += 0.8 * dt;
+    else if (snail.hide < 0.15 && snail.x > snail.homeX) snail.x -= 0.25 * dt;
 
     // mariposa morpho azul: visita flores abiertas de día
     const canM = night < 0.3 && W8.remanso + W8.brisa > 0.35;
@@ -657,7 +768,7 @@
           }
           morpho.mode = 'rest';
           morpho.t = 0;
-          morpho.restDur = 1.6 + Math.random() * 3.2;
+          morpho.restDur = 1.6 + rnd() * 3.2;
         }
       }
     }
@@ -678,12 +789,12 @@
       hum.phase += dt * (hum.t < 2.4 ? 0 : 1);
       if (hum.t > 4.2) {
         hum.active = false;
-        hum.timer = 9 + Math.random() * 10;
+        hum.timer = 9 + rnd() * 10;
       }
     } else if (canHum && hum.timer <= 0) {
       let pick = 0;
       for (let tries = 0; tries < 6; tries++) {
-        const i = Math.floor(Math.random() * flowers.length);
+        const i = Math.floor(rnd() * flowers.length);
         if (flowers[i].x > 24 && flowers[i].x < W - 24) {
           pick = i;
           break;
@@ -692,8 +803,8 @@
       const fl = flowers[pick];
       hum.active = true;
       hum.t = 0;
-      hum.sx = fl.x + (Math.random() < 0.5 ? -80 : 80);
-      hum.sy = 60 + Math.random() * 20;
+      hum.sx = fl.x + (rnd() < 0.5 ? -80 : 80);
+      hum.sy = 60 + rnd() * 20;
       hum.tx = fl.x + 4;
       hum.ty = fl.y - 12;
       hum.fl = hum.sx < hum.tx ? 1 : -1;
@@ -717,7 +828,7 @@
         fox.done = true;
         fox.idle = 0;
         fox.t = 0;
-        fox.dir = Math.random() < 0.5 ? 1 : -1;
+        fox.dir = rnd() < 0.5 ? 1 : -1;
         fox.x = fox.dir > 0 ? 228 : 360;
       }
     } else {
@@ -746,7 +857,7 @@
         flyState.dance = 1;
         flyState.cooldown = 16;
         flyState.turn = 0;
-        for (let i = 0; i < 4; i++) spore(mfx + (Math.random() * 12 - 6), mfy - 4 - Math.random() * 6, 0, -4, 1.6, 3);
+        for (let i = 0; i < 4; i++) spore(mfx + (rnd() * 12 - 6), mfy - 4 - rnd() * 6, 0, -4, 1.6, 3);
       }
     } else {
       flyState.started = false;
@@ -755,9 +866,10 @@
     flyState.dance = Math.max(0, flyState.dance - dt / 9);
     const orbitSpeed = 0.9 + flyState.dance * 2.6;
     flyState.orb += dt * orbitSpeed;
-    const cx = 262 + Math.sin(t * 0.21) * 8 - (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
-    const cy = 146 + Math.cos(t * 0.17) * 5 - (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
-    const rad = 15 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
+    const lc = anclas.luciernagas;
+    const cx = lc.centro[0] + Math.sin(t * 0.21) * 8 - (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
+    const cy = lc.centro[1] + Math.cos(t * 0.17) * 5 - (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
+    const rad = lc.radio * 0.7 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
     const lift = flyState.dance * 10;
     for (let i = 0; i < 2; i++) {
       const f = flies[i];
@@ -772,7 +884,7 @@
     if (shoot.active) {
       if (t - shoot.t0 > shoot.dur) {
         shoot.active = false;
-        shoot.next = 45 + Math.random() * 70;
+        shoot.next = 45 + rnd() * 70;
       }
     } else if (night > 0.55) {
       shoot.next -= dt;
@@ -780,41 +892,41 @@
         shoot.active = true;
         shoot.t0 = t;
         shoot.dur = 0.75;
-        shoot.x0 = 250 + Math.random() * 30;
-        shoot.y0 = 6 + Math.random() * 14;
-        shoot.x1 = shoot.x0 + 30 + Math.random() * 25;
-        shoot.y1 = shoot.y0 + 16 + Math.random() * 14;
+        shoot.x0 = 250 + rnd() * 30;
+        shoot.y0 = 6 + rnd() * 14;
+        shoot.x1 = shoot.x0 + 30 + rnd() * 25;
+        shoot.y1 = shoot.y0 + 16 + rnd() * 14;
       }
     }
 
     // rozar el dosel hace caer hojas/pétalos
     if (ptr.inside && ptr.y < 108 && t - ptr.lastRustle > 0.24) {
       const speed = Math.hypot(ptr.x - ptr.px, ptr.y - ptr.py);
-      if (speed > 2.2 && Math.random() < 0.75) {
+      if (speed > 2.2 && rnd() < 0.75) {
         ptr.lastRustle = t;
-        const kind = Math.random() < 0.45 ? 1 : 0;
-        fall(ptr.x + (Math.random() * 16 - 8), 12 + Math.random() * 34, kind, Math.random() < 0.3);
+        const kind = rnd() < 0.45 ? 1 : 0;
+        fall(ptr.x + (rnd() * 16 - 8), 12 + rnd() * 34, kind, rnd() < 0.3);
       }
     }
     // ondas suaves al pasar el cursor sobre el agua
     if (ptr.inside && inWater(ptr.x, ptr.y) && t - ptr.lastRipple > 0.34) {
       ptr.lastRipple = t;
-      ring(ptr.x, ptr.y, 5 + Math.random() * 3, 0.8, false);
+      ring(ptr.x, ptr.y, 5 + rnd() * 3, 0.8, false);
     }
 
     // oleada de pétalos cada varios minutos
     waveTimer -= dt;
     if (waveTimer <= 0) {
-      waveTimer = 150 + Math.random() * 80;
+      waveTimer = 150 + rnd() * 80;
       for (let i = 0; i < 9; i++) {
-        const x = 20 + Math.random() * (W - 40);
-        fall(x, -4 - Math.random() * 26, Math.random() < 0.6 ? 1 : 2, Math.random() < 0.35);
+        const x = 20 + rnd() * (W - 40);
+        fall(x, -4 - rnd() * 26, rnd() < 0.6 ? 1 : 2, rnd() < 0.35);
       }
     }
 
     // ráfaga: hojas viajeras
-    if (wind > 1.18 && Math.random() < dt * (wind - 1) * 9) {
-      fall(Math.random() < 0.5 ? -4 : W + 4, 30 + Math.random() * 110, Math.random() < 0.5 ? 0 : 1, false);
+    if (wind > 1.18 && rnd() < dt * (wind - 1) * 9) {
+      fall(rnd() < 0.5 ? -4 : W + 4, 30 + rnd() * 110, rnd() < 0.5 ? 0 : 1, false);
     }
   }
 
