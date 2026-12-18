@@ -1,7 +1,7 @@
 /* Un bosque que florece contigo · arranque, bucle y gestos.
    Una sola pantalla viva: fondos por hora × época × clima (paletas.js),
    reloj y clima (mundo.js), flora/fauna (vida.js), brújula píxel (brujula.js)
-   e isla de música (isla.js) sobre la escena base (arroyo.js, ronda 6). */
+   e isla de música (isla.js) sobre la escena base (bosque-base.js). */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -58,7 +58,7 @@
   }
 
   function boot() {
-    if (!R.paletas || !R.mundo || !R.vida || !R.brujula || !R.isla || !S.ctx2d) return;
+    if (!R.paletas || !R.mundo || !R.vida || !R.brujula || !R.isla || !R.bosque || !S.ctx2d) return;
     const cfg = readParams();
 
     /* ---------- DOM ---------- */
@@ -83,9 +83,7 @@
     bctx.imageSmoothingEnabled = false;
 
     /* ---------- escena base + módulos ---------- */
-    const scene = (S.scenes || []).find((s) => s.id === 'arroyo');
-    if (!scene) return;
-    const built = scene.build();
+    const built = R.bosque;
     R.paletas.init(built.bg, built);
     R.vida.init(built);
     const mundo = R.mundo;
@@ -526,6 +524,7 @@
           epoch: s.epoch,
           weather: s.weather,
           bias: s.bias,
+          temperature: s.temperature,
           night: s.night,
           rain: s.rain,
           fog: s.fog,
