@@ -116,27 +116,17 @@ canvas {
   display: none !important;
 }
 
-.isla__btn:focus-visible {
-  opacity: 1;
-  outline: 2px solid #ffe7a8;
-  outline-offset: 1px;
-  border-radius: 3px;
-  background: transparent;
-}
-
-.isla__btn:focus:not(:focus-visible) {
-  outline: none;
-}
-
 .isla__range {
   -webkit-appearance: none;
   appearance: none;
 }
 
+/* El foco visible lo dibuja el lienzo con horquillas pixel-art; se anula el
+   contorno del navegador para no duplicarlo sobre los controles. */
+.isla__btn:focus-visible,
+.isla__btn:focus:not(:focus-visible),
 .isla__range:focus-visible {
-  outline: 2px solid #ffe7a8;
-  outline-offset: 1px;
-  border-radius: 3px;
+  outline: none;
 }
 
 /* Anuncio para lector de pantalla sin texto visible en la escena. */
