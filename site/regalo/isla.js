@@ -194,6 +194,16 @@
     hit.setAttribute('role', 'group');
     hit.setAttribute('aria-label', 'Isla de música');
 
+    /* Solo el foco de teclado pinta horquillas; un clic con ratón o toque no
+       debe dejar el control "enfocado" a ojos del usuario. */
+    function focusVisible(el) {
+      try {
+        return !el.matches || el.matches(':focus-visible');
+      } catch (e) {
+        return true;
+      }
+    }
+
     function mkBtn(ctl, label) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -201,7 +211,7 @@
       b.dataset.ctl = ctl;
       b.setAttribute('aria-label', label);
       b.addEventListener('focus', () => {
-        focusCtl = ctl;
+        if (focusVisible(b)) focusCtl = ctl;
         bump();
         if (!expanded && !holdFocusExpand) expand();
       });
@@ -228,7 +238,7 @@
       inp.step = String(step);
       inp.setAttribute('aria-label', label);
       inp.addEventListener('focus', () => {
-        focusCtl = ctl;
+        if (focusVisible(inp)) focusCtl = ctl;
         bump();
         if (!expanded && !holdFocusExpand) expand();
       });
@@ -1018,7 +1028,7 @@
           const by = 32 - h;
           c.fillStyle = pal.groove;
           c.fillRect(bx, 23, 3, 9);
-          c.fillStyle = i === 3 && bands[i] > 0.6 ? pal.accent : broken ? pal.accentDim : pal.mossHi;
+          c.fillStyle = i === 3 && bands[i] > 0.6 && !reduced ? pal.accent : broken ? pal.accentDim : pal.mossHi;
           c.fillRect(bx, by, 3, h);
           if (h > 2) {
             c.fillStyle = pal.moss;
