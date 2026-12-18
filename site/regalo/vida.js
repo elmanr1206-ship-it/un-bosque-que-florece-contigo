@@ -137,11 +137,11 @@
         const b = (S.bayer(x, y) + 0.5 / 16);
         if (b > dens) continue;
         const o = (y * 11 + x) * 4;
-        const k = d < 2 ? 255 : d < 3.4 ? 236 : 190;
-        const g = d < 2 ? 240 : d < 3.4 ? 214 : 170;
+        const k = d < 2 ? 236 : d < 3.4 ? 218 : 180;
+        const g = d < 2 ? 228 : d < 3.4 ? 206 : 166;
         hd.data[o] = k;
         hd.data[o + 1] = g;
-        hd.data[o + 2] = d < 3.4 ? 110 : 90;
+        hd.data[o + 2] = d < 3.4 ? 126 : 102;
         hd.data[o + 3] = 255;
       }
     }
@@ -165,7 +165,6 @@
     ferns = [
       [30, 148, 9, 1.0],
       [108, 170, 11, 1.1],
-      [146, 134, 7, 0.8],
       [252, 180, 11, 1.05],
       [303, 184, 10, 1.0],
       [357, 158, 8, 0.85],
@@ -187,15 +186,10 @@
       [44, 166, 0, 0.9],
       [86, 150, 1, 1.0],
       [130, 194, 0, 1.0],
-      [160, 148, 2, 0.85],
       [240, 152, 0, 0.95],
-      [276, 140, 1, 0.9],
       [318, 148, 2, 0.9],
       [362, 188, 0, 1.0],
-      [304, 206, 1, 1.0],
       [72, 190, 2, 0.85],
-      [198, 130, 1, 0.8],
-      [344, 170, 0, 0.9],
     ];
     flowers = fdefs.map((d, i) => ({
       x: d[0],
@@ -219,10 +213,8 @@
       [290, 192, 4, 1],
       [330, 166, 3, 0],
       [352, 198, 3, 1],
-      [120, 186, 2, 0],
       [152, 132, 2, 1],
       [272, 206, 3, 0],
-      [24, 174, 2, 1],
     ];
     shrooms = sdefs.map((d, i) => {
       const rr = rng(i * 977 + 13);
@@ -281,7 +273,7 @@
       cc.putImageData(im, 0, 0);
       return c;
     }
-    fogVeil = makeVeil(214, 232, 226, 0.5);
+    fogVeil = makeVeil(208, 224, 218, 0.48);
     breathLight = makeVeil(236, 246, 214, 0.19);
     breathDark = makeVeil(8, 22, 26, 0.19);
     const wr = rng(0xf06);
@@ -301,10 +293,13 @@
   function tone(hex, s, snap) {
     const hit = toneCache.get(hex);
     if (hit) return hit;
-    let c = hex;
-    if (snap.night > 0.01) c = pal.mixHex(c, '#345e55', 0.52 * snap.night);
-    if (snap.rain > 0.05) c = pal.mixHex(c, '#425c43', 0.2 * Math.min(1, snap.rain));
+    // el acento se gradúa con la misma luz que la pintura base (hora/época)
+    let c = s && s.map ? s.map(hex) : hex;
+    if (snap.night > 0.01) c = pal.mixHex(c, '#345e55', 0.34 * snap.night);
+    if (snap.rain > 0.05) c = pal.mixHex(c, '#425c43', 0.16 * Math.min(1, snap.rain));
     if (snap.fog > 0.05) c = pal.mixHex(c, '#c8dcd6', 0.26 * Math.min(1, snap.fog));
+    // serenidad: todo acento de vida se aquieta hacia un verde salvia
+    c = pal.mixHex(c, '#6e7f74', 0.14);
     toneCache.set(hex, c);
     return c;
   }
@@ -870,18 +865,18 @@
     ctx.fillStyle = tone('#3d7f4f', state, snap);
     ctx.fillRect(baseX - 3, baseY - 1, 3, 1);
     ctx.fillRect(baseX + 1, baseY - 1, 3, 1);
-    ctx.fillStyle = tone('#5c9c5c', state, snap);
+    ctx.fillStyle = tone('#58905c', state, snap);
     ctx.fillRect(baseX - 4, baseY - 2, 1, 1);
     ctx.fillRect(baseX + 4, baseY - 2, 1, 1);
 
     if (fl.kind === 0) {
       // anturio: espata acorazonada roja + espádice amarillo
       if (o < 0.2) {
-        ctx.fillStyle = tone('#a83036', state, snap);
+        ctx.fillStyle = tone('#8e4046', state, snap);
         ctx.fillRect(hx - 1, hy - 2, 2, 4);
         ctx.fillStyle = tone('#3f7a4a', state, snap);
         ctx.fillRect(hx - 1, hy + 1, 2, 2);
-        ctx.fillStyle = tone('#e0584a', state, snap);
+        ctx.fillStyle = tone('#b06a5e', state, snap);
         ctx.fillRect(hx - 1, hy - 2, 1, 1);
         return;
       }
@@ -897,25 +892,25 @@
         else half = 0.14;
         const wpx = Math.max(1, Math.round(half * 2));
         const x0 = hx - Math.floor(wpx / 2);
-        ctx.fillStyle = tone(dy <= -1 ? '#d8483e' : '#b23236', state, snap);
+        ctx.fillStyle = tone(dy <= -1 ? '#b65a4e' : '#8f4046', state, snap);
         ctx.fillRect(x0, hy + dy, wpx, 1);
         if (o > 0.55 && wpx > 2) {
-          ctx.fillStyle = tone('#ee6a50', state, snap);
+          ctx.fillStyle = tone('#cc7a66', state, snap);
           ctx.fillRect(x0 + 1, hy + dy, Math.max(1, Math.round(wpx * 0.3)), 1);
         }
       }
       const spLen = Math.round(3 + o * 4 * sc);
-      ctx.fillStyle = tone('#f2d35e', state, snap);
+      ctx.fillStyle = tone('#d9c578', state, snap);
       ctx.fillRect(hx, hy - 1 - spLen + 2, 1, spLen);
-      ctx.fillStyle = tone('#fff0a8', state, snap);
+      ctx.fillStyle = tone('#ece0b4', state, snap);
       ctx.fillRect(hx, hy - 1 - spLen + 2, 1, 1);
     } else if (fl.kind === 1) {
       // heliconia: brácteas colgantes naranja/amarillo
       const n = Math.max(2, Math.round(2 + o * 4));
       if (o < 0.2) {
-        ctx.fillStyle = tone('#d8a040', state, snap);
+        ctx.fillStyle = tone('#b89860', state, snap);
         ctx.fillRect(hx - 1, hy - 2, 2, 4);
-        ctx.fillStyle = tone('#7a4a2a', state, snap);
+        ctx.fillStyle = tone('#6f543c', state, snap);
         ctx.fillRect(hx - 1, hy + 1, 2, 1);
         return;
       }
@@ -923,11 +918,11 @@
         const side = k % 2 === 0 ? 1 : -1;
         const bx = hx + side * (2 + (k >> 1));
         const by = hy - 1 + k * 2;
-        ctx.fillStyle = tone(k % 3 === 0 ? '#f2c040' : k % 3 === 1 ? '#e86a30' : '#d84038', state, snap);
+        ctx.fillStyle = tone(k % 3 === 0 ? '#cfb268' : k % 3 === 1 ? '#bd7a58' : '#a65a50', state, snap);
         ctx.fillRect(bx - 1, by, 3, 2);
-        ctx.fillStyle = tone('#ffd870', state, snap);
+        ctx.fillStyle = tone('#e4d2a0', state, snap);
         ctx.fillRect(bx - 1, by, 1, 1);
-        ctx.fillStyle = tone('#7a2c22', state, snap);
+        ctx.fillStyle = tone('#644238', state, snap);
         ctx.fillRect(bx + side, by + 1, 1, 1);
       }
       ctx.fillStyle = tone('#3f7a4a', state, snap);
@@ -935,19 +930,19 @@
     } else {
       // orquídea: pétalos lila pálido y labelo magenta
       if (o < 0.22) {
-        ctx.fillStyle = tone('#c6d8a8', state, snap);
+        ctx.fillStyle = tone('#bac8a8', state, snap);
         ctx.fillRect(hx - 1, hy - 2, 2, 4);
-        ctx.fillStyle = tone('#8fb47e', state, snap);
+        ctx.fillStyle = tone('#8eaa86', state, snap);
         ctx.fillRect(hx - 1, hy - 3, 1, 1);
         return;
       }
       const r = Math.max(2, Math.round(1.4 + o * 2.6 * sc));
-      ctx.fillStyle = tone('#e8d8f0', state, snap);
+      ctx.fillStyle = tone('#d9d4de', state, snap);
       ctx.fillRect(hx, hy - r, 1, r);
       ctx.fillRect(hx - r, hy, r, 1);
       ctx.fillRect(hx + 1, hy, r, 1);
       ctx.fillRect(hx, hy + 1, 1, r);
-      ctx.fillStyle = tone('#c8a8dc', state, snap);
+      ctx.fillStyle = tone('#b6acc8', state, snap);
       if (r >= 3) {
         ctx.fillRect(hx - 1, hy - r, 1, 1);
         ctx.fillRect(hx + 1, hy - r, 1, 1);
@@ -958,9 +953,9 @@
         ctx.fillRect(hx - 2, hy + 2, 1, 1);
         ctx.fillRect(hx + 2, hy + 2, 1, 1);
       }
-      ctx.fillStyle = tone('#b83a8a', state, snap);
+      ctx.fillStyle = tone('#9a5c80', state, snap);
       ctx.fillRect(hx - 1, hy, 3, 2);
-      ctx.fillStyle = tone('#f6e07a', state, snap);
+      ctx.fillStyle = tone('#dcc988', state, snap);
       ctx.fillRect(hx, hy, 1, 1);
     }
   }
@@ -979,30 +974,30 @@
           for (let dx = -5; dx <= 5; dx++) {
             const d = Math.sqrt(dx * dx + dy * dy * 1.3);
             if (d > 5.2) continue;
-            if (bay(x + dx, y - stemH + dy) > night * 0.34 * (1 - d / 5.6)) continue;
-            ctx.fillStyle = tone('#2f8e84', state, snap);
+            if (bay(x + dx, y - stemH + dy) > night * 0.22 * (1 - d / 5.6)) continue;
+            ctx.fillStyle = tone('#568e84', state, snap);
             ctx.fillRect(x + dx, y - stemH + dy, 1, 1);
           }
         }
       }
-      ctx.fillStyle = tone(sh.kind === 1 ? '#a9c4b8' : '#e3d6b8', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#a6bab2' : '#d6cbb4', state, snap);
       ctx.fillRect(x, y - stemH, 1, stemH);
       // sombrero
       const cy = y - stemH;
-      ctx.fillStyle = tone(sh.kind === 1 ? '#3f9e98' : '#c24a34', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#558e88' : '#a85a48', state, snap);
       ctx.fillRect(x - ((cw >> 1) - 1), cy - 2, cw - 2, 1);
       ctx.fillRect(x - (cw >> 1), cy - 1, cw, 1);
-      ctx.fillStyle = tone(sh.kind === 1 ? '#9be0d2' : '#e0684a', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#9ac4b8' : '#c47e66', state, snap);
       ctx.fillRect(x - 1, cy - 2, 2, 1);
       if (sh.kind === 0 && sz > 0.85) {
-        ctx.fillStyle = tone('#f4e4c6', state, snap);
+        ctx.fillStyle = tone('#e4dac4', state, snap);
         ctx.fillRect(x - 2, cy - 1, 1, 1);
         ctx.fillRect(x + 2, cy - 1, 1, 1);
       }
     }
     if (sh.puff > 0.05) {
-      ctx.globalAlpha = Math.min(1, sh.puff) * 0.8;
-      ctx.fillStyle = tone('#e8e2c8', state, snap);
+      ctx.globalAlpha = Math.min(1, sh.puff) * 0.62;
+      ctx.fillStyle = tone('#dcd6c2', state, snap);
       const pr = Math.round((1 - sh.puff) * 6);
       for (let q = 0; q < 8; q++) {
         const a = (q / 8) * TAU;
@@ -1038,7 +1033,7 @@
     if (hb > 0.03) {
       ctx.globalAlpha = Math.min(1, a) * hb;
       const crawl = Math.round(Math.sin(t * 2.1) * 0.6);
-      ctx.fillStyle = tone('#d6c496', state, snap);
+      ctx.fillStyle = tone('#c8b996', state, snap);
       ctx.fillRect(sx - 5 + crawl, sy - 3, 6, 1);
       ctx.fillRect(sx - 7 + crawl, sy - 2, 2, 1);
       ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
@@ -1052,11 +1047,11 @@
     // concha
     const bx = sx - 1;
     const by = sy - 6 + Math.round(snail.hide * 1.2);
-    ctx.fillStyle = tone('#b0763a', state, snap);
+    ctx.fillStyle = tone('#a47a4c', state, snap);
     ctx.fillRect(bx, by - 2, 3, 1);
     ctx.fillRect(bx - 1, by - 1, 5, 3);
     ctx.fillRect(bx, by + 2, 3, 1);
-    ctx.fillStyle = tone('#e6bd72', state, snap);
+    ctx.fillStyle = tone('#cfb27c', state, snap);
     ctx.fillRect(bx, by - 1, 2, 1);
     ctx.fillRect(bx - 1, by, 1, 1);
     ctx.fillStyle = tone('#6b4426', state, snap);
@@ -1069,28 +1064,28 @@
     const hop = stretch > 0.05;
     const legs = hop ? 0 : Math.sin(t * 1.3) > 0.6 ? 1 : 0;
     // cuerpo
-    ctx.fillStyle = tone('#5fa347', state, snap);
+    ctx.fillStyle = tone('#5e9050', state, snap);
     ctx.fillRect(x - 3, y - 3, 6, 3);
     ctx.fillRect(x - 2, y - 4, 4, 1);
     // ojos saltones
     ctx.fillRect(x - 4, y - 5, 2, 2);
     ctx.fillRect(x + 2, y - 5, 2, 2);
-    ctx.fillStyle = tone('#e8f2b4', state, snap);
+    ctx.fillStyle = tone('#d9e2bc', state, snap);
     ctx.fillRect(x - 4, y - 5, 1, 1);
     ctx.fillRect(x + 3, y - 5, 1, 1);
     ctx.fillStyle = tone('#141c14', state, snap);
     ctx.fillRect(x - 3, y - 5, 1, 1);
     ctx.fillRect(x + 2, y - 5, 1, 1);
     // lomo y manchas
-    ctx.fillStyle = tone('#3f7a3a', state, snap);
+    ctx.fillStyle = tone('#40744a', state, snap);
     ctx.fillRect(x - 1, y - 4, 2, 1);
     ctx.fillRect(x - 2, y - 3, 1, 1);
     ctx.fillRect(x + 2, y - 3, 1, 1);
     // vientre
-    ctx.fillStyle = tone('#cfe0a0', state, snap);
+    ctx.fillStyle = tone('#c4cfa6', state, snap);
     ctx.fillRect(x - 2, y - 1, 4, 1);
     // patas
-    ctx.fillStyle = tone('#4a8a3e', state, snap);
+    ctx.fillStyle = tone('#4c7f52', state, snap);
     if (hop) {
       ctx.fillRect(x - 6, y - 1, 2, 1);
       ctx.fillRect(x + 4, y - 1, 2, 1);
@@ -1113,26 +1108,26 @@
       ctx.fillRect(px, yy, w, h);
     };
     // cola con punta blanca
-    R(-9, y - 7, 2, 2, '#f4e8d0');
-    R(-8, y - 6, 2, 2, '#b8562a');
-    R(-6, y - 5, 2, 2, '#c8642f');
+    R(-9, y - 7, 2, 2, '#e8dcc8');
+    R(-8, y - 6, 2, 2, '#a86244');
+    R(-6, y - 5, 2, 2, '#b46c46');
     // patas
     R(-4 - step, y, 1, 3, '#3a241c');
     R(-2 + step, y, 1, 3, '#3a241c');
     R(1 - step, y, 1, 3, '#3a241c');
     R(3 + step, y, 1, 3, '#3a241c');
     // cuerpo
-    R(-5, y - 4, 10, 4, '#c8642f');
-    R(-4, y - 5, 7, 1, '#b8562a');
-    R(-3, y - 1, 5, 1, '#efd9b4');
+    R(-5, y - 4, 10, 4, '#b46c46');
+    R(-4, y - 5, 7, 1, '#a86244');
+    R(-3, y - 1, 5, 1, '#e2cfb0');
     // cabeza
-    R(4, y - 7, 4, 4, '#c8642f');
-    R(4, y - 9, 1, 2, '#9a4826');
-    R(7, y - 9, 1, 2, '#9a4826');
+    R(4, y - 7, 4, 4, '#b46c46');
+    R(4, y - 9, 1, 2, '#8a5438');
+    R(7, y - 9, 1, 2, '#8a5438');
     R(4, y - 8, 1, 1, '#3a241c');
-    R(8, y - 5, 2, 2, '#d8743a');
+    R(8, y - 5, 2, 2, '#c07c56');
     R(9, y - 5, 1, 1, '#221814');
-    R(6, y - 4, 2, 1, '#f4e8d0');
+    R(6, y - 4, 2, 1, '#e8dcc8');
     R(6, y - 6, 1, 1, '#221814');
   }
 
@@ -1148,21 +1143,21 @@
     // ---- respiración del bosque: vaivén tenue de luz ----
     const br = Math.sin(t * 0.34) * 0.6 + Math.sin(t * 0.17 + 1.3) * 0.4;
     if (br > 0.05) {
-      ctx.globalAlpha = br * 0.085;
+      ctx.globalAlpha = br * 0.055;
       ctx.drawImage(breathLight, 0, 0);
       ctx.globalAlpha = 1;
     } else if (br < -0.05) {
-      ctx.globalAlpha = -br * 0.1;
+      ctx.globalAlpha = -br * 0.065;
       ctx.drawImage(breathDark, 0, 0);
       ctx.globalAlpha = 1;
     }
 
     // ---- niebla: velo tramado + jirones que derivan ----
     if (fog > 0.02) {
-      ctx.globalAlpha = Math.min(1, fog) * 0.42;
+      ctx.globalAlpha = Math.min(1, fog) * 0.38;
       ctx.drawImage(fogVeil, 0, 0);
-      ctx.globalAlpha = Math.min(1, fog) * 0.55;
-      ctx.fillStyle = tone('#bcd4d0', state, snap);
+      ctx.globalAlpha = Math.min(1, fog) * 0.3;
+      ctx.fillStyle = tone('#b4c8c4', state, snap);
       const drift = t * (2 + wind * 2.4);
       const span = W + 90;
       for (const w of wisps) {
@@ -1170,8 +1165,23 @@
         if (x < 0) x += span;
         x -= 70;
         const y = w.y + Math.round(Math.sin(t * 0.3 + w.ph) * 1.5);
-        ctx.fillRect(Math.round(x), y, w.len, 1);
-        if (w.len > 30) ctx.fillRect(Math.round(x) + 8, y + 1, Math.round(w.len * 0.5), 1);
+        const x0 = Math.round(x);
+        // jirones tramados: se deshacen en la bruma sin leerse como rayas
+        for (let k = 0; k < w.len; k++) {
+          const px = x0 + k;
+          if (px < 0 || px >= W) continue;
+          if (bay(px, y) > 0.34) continue;
+          ctx.fillRect(px, y, 1, 1);
+        }
+        if (w.len > 30) {
+          const half = Math.round(w.len * 0.5);
+          for (let k = 0; k < half; k++) {
+            const px = x0 + 8 + k;
+            if (px < 0 || px >= W) continue;
+            if (bay(px, y + 1) > 0.24) continue;
+            ctx.fillRect(px, y + 1, 1, 1);
+          }
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -1211,9 +1221,9 @@
       ctx.fillStyle = tone('#144248', state, snap);
       ctx.fillRect(Math.min(x - 2, tx), y - 1, 4, 2);
       ctx.fillRect(tx, y - 1, 2, 2);
-      ctx.fillStyle = tone('#3f8e8e', state, snap);
+      ctx.fillStyle = tone('#458288', state, snap);
       ctx.fillRect(x - 2, y - 1, 3, 1);
-      ctx.fillStyle = tone('#cfeade', state, snap);
+      ctx.fillStyle = tone('#bfd2c8', state, snap);
       ctx.fillRect(x + (s > 0 ? 1 : -2), y - 1, 1, 1);
     }
     ctx.globalAlpha = 1;
@@ -1226,7 +1236,7 @@
       const rad = 1.5 + p * r.max;
       const radY = Math.max(0.7, rad * 0.42);
       const n = Math.max(10, Math.round(rad * 7));
-      ctx.fillStyle = tone(r.warm ? '#fdf2bd' : '#d6f0e6', state, snap);
+      ctx.fillStyle = tone(r.warm ? '#e6daa8' : '#c4d8ce', state, snap);
       for (let j = 0; j < n; j++) {
         const a = (j / n) * TAU;
         const px = Math.round(r.x + Math.cos(a) * rad);
@@ -1257,7 +1267,7 @@
         ctx.fillStyle = tone('#3f8050', state, snap);
         ctx.fillRect(px - 6, py, 11, 2);
         ctx.fillRect(px - 4, py - 1, 7, 1);
-        ctx.fillStyle = tone('#6eae66', state, snap);
+        ctx.fillStyle = tone('#6b9e6a', state, snap);
         ctx.fillRect(px - 4, py - 1, 4, 1);
         ctx.fillRect(px - 6, py, 3, 1);
         ctx.fillStyle = tone('#2a5c3e', state, snap);
@@ -1284,13 +1294,13 @@
       const bd = hum.tx >= hx ? 1 : -1;
       const wingUp = Math.sin(t * 42) > 0;
       // alas borrosas
-      ctx.fillStyle = tone('#bfe0d8', state, snap);
+      ctx.fillStyle = tone('#b4ccc6', state, snap);
       if (wingUp) {
         ctx.fillRect(hx - 3, hy - 4, 3, 1);
         ctx.fillRect(hx + 1, hy - 4, 3, 1);
         ctx.fillRect(hx - 2, hy - 3, 2, 1);
         ctx.fillRect(hx + 1, hy - 3, 2, 1);
-        ctx.fillStyle = tone('#f0faf6', state, snap);
+        ctx.fillStyle = tone('#e2eae4', state, snap);
         ctx.fillRect(hx - 1, hy - 4, 1, 1);
         ctx.fillRect(hx + 1, hy - 4, 1, 1);
       } else {
@@ -1303,15 +1313,15 @@
       ctx.fillStyle = tone('#1e4a3c', state, snap);
       ctx.fillRect(bd > 0 ? hx - 4 : hx + 2, hy + 1, 3, 1);
       // cuerpo esmeralda
-      ctx.fillStyle = tone('#2f9a68', state, snap);
+      ctx.fillStyle = tone('#488a68', state, snap);
       ctx.fillRect(hx - 1, hy, 3, 2);
-      ctx.fillStyle = tone('#7ee2a8', state, snap);
+      ctx.fillStyle = tone('#94c4a6', state, snap);
       ctx.fillRect(hx - 1, hy, 2, 1);
       // garganta + cabeza
       const hdx = hx + bd;
-      ctx.fillStyle = tone('#1f6a54', state, snap);
+      ctx.fillStyle = tone('#356658', state, snap);
       ctx.fillRect(hdx, hy - 1, 2, 1);
-      ctx.fillStyle = tone('#e0405a', state, snap);
+      ctx.fillStyle = tone('#b25c66', state, snap);
       ctx.fillRect(hdx, hy, 1, 1);
       // pico largo
       ctx.fillStyle = tone('#1a2a26', state, snap);
@@ -1359,18 +1369,18 @@
         const x = Math.round(f.x);
         const y = Math.round(f.y);
         const pulse = clamp01(0.55 + 0.45 * Math.sin(f.ph * 1.6 + i * 1.9) + react * 0.2);
-        ctx.globalAlpha = ffA * (0.35 + 0.55 * pulse);
+        ctx.globalAlpha = ffA * (0.2 + 0.4 * pulse);
         const hs = dance > 0.1 || react > 0.62 ? 2 : 1;
         ctx.drawImage(halo, x - 5, y - 5, 11 * hs, 11 * hs);
         ctx.globalAlpha = ffA;
         ctx.fillStyle = tone('#4a5c34', state, snap);
         ctx.fillRect(x - 1, y, 1, 1);
-        ctx.fillStyle = '#fbffd0';
+        ctx.fillStyle = '#f0ecc2';
         ctx.fillRect(x, y, 1, 1);
         if (pulse > 0.72) {
-          ctx.fillStyle = '#fff8b8';
+          ctx.fillStyle = '#f2e6b0';
           ctx.fillRect(x, y, 1, 1);
-          ctx.fillStyle = '#ffe680';
+          ctx.fillStyle = '#e6d18e';
           ctx.fillRect(x - 1, y, 1, 1);
         }
       }
@@ -1384,23 +1394,23 @@
       const my = Math.round(morpho.y);
       if (morpho.mode === 'rest') {
         // alas plegadas: línea azul vertical
-        ctx.fillStyle = tone('#1c3a6a', state, snap);
+        ctx.fillStyle = tone('#2c4062', state, snap);
         ctx.fillRect(mx, my - 3, 1, 5);
-        ctx.fillStyle = tone('#3f9cf2', state, snap);
+        ctx.fillStyle = tone('#5c90c8', state, snap);
         ctx.fillRect(mx, my - 2, 1, 3);
-        ctx.fillStyle = tone('#9fdcff', state, snap);
+        ctx.fillStyle = tone('#a4c8dc', state, snap);
         ctx.fillRect(mx - 1, my - 1, 1, 1);
         ctx.fillRect(mx + 1, my - 1, 1, 1);
       } else {
         const fl = Math.sin(t * 30);
         const span = fl > 0.15 ? 4 : fl < -0.15 ? 3 : 1;
-        ctx.fillStyle = tone('#1c3a6a', state, snap);
+        ctx.fillStyle = tone('#2c4062', state, snap);
         ctx.fillRect(mx - span - 1, my - 2, span + 1, 4);
         ctx.fillRect(mx + 1, my - 2, span + 1, 4);
-        ctx.fillStyle = tone('#3f9cf2', state, snap);
+        ctx.fillStyle = tone('#5c90c8', state, snap);
         ctx.fillRect(mx - span, my - 2, span, 3);
         ctx.fillRect(mx + 1, my - 2, span, 3);
-        ctx.fillStyle = tone('#a8e0ff', state, snap);
+        ctx.fillStyle = tone('#a8c8d8', state, snap);
         ctx.fillRect(mx - span, my - 2, Math.max(1, span - 1), 1);
         ctx.fillRect(mx + 1, my - 2, Math.max(1, span - 1), 1);
         ctx.fillStyle = tone('#101c22', state, snap);
@@ -1417,16 +1427,16 @@
       const y = Math.round(p.y);
       if (p.kind !== 3 && bay(x & 255, y & 255) < u * 0.85) continue;
       if (p.kind === 3) {
-        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.globalAlpha = (1 - u) * 0.55;
         ctx.drawImage(halo, x - 5, y - 5);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fbffd0';
+        ctx.fillStyle = '#f0eac0';
         ctx.fillRect(x, y, 1, 1);
       } else if (p.kind === 2) {
-        ctx.fillStyle = tone(u > 0.5 ? '#e8dc9c' : '#fff4c4', state, snap);
+        ctx.fillStyle = tone(u > 0.5 ? '#d6ca9c' : '#e6dcc0', state, snap);
         ctx.fillRect(x, y, 1, 1);
       } else {
-        ctx.fillStyle = tone(p.kind === 1 ? '#f6e6b4' : '#f2ecd2', state, snap);
+        ctx.fillStyle = tone(p.kind === 1 ? '#ddd0ae' : '#ddd6c2', state, snap);
         ctx.fillRect(x, y, 1, 1);
       }
     }
@@ -1438,8 +1448,8 @@
       const y = Math.round(f.y);
       if (x < -3 || x > W + 3 || y < -3 || y > H + 3) continue;
       const spin = Math.sin(f.rot + f.age * 7);
-      const cA = f.kind === 1 ? '#f2b8c2' : f.kind === 2 ? '#fbf4de' : '#c8a85a';
-      const cB = f.kind === 1 ? '#d87a90' : f.kind === 2 ? '#d6d0b8' : '#8a8a48';
+      const cA = f.kind === 1 ? '#dcb6bc' : f.kind === 2 ? '#e6e0ce' : '#b4a06c';
+      const cB = f.kind === 1 ? '#bc8492' : f.kind === 2 ? '#c2bca8' : '#7e8054';
       ctx.fillStyle = tone(spin > 0 ? cA : cB, state, snap);
       const w = f.big ? 3 : 2;
       if (Math.abs(spin) < 0.42) {
@@ -1467,7 +1477,7 @@
         if (px < 0 || px >= W || py < 0 || py >= H) continue;
         if (!skymask[py * W + px]) continue;
         if (bay(px & 255, py & 255) > fade * (1 - k / 16) * 1.15) continue;
-        ctx.fillStyle = k < 3 ? '#fffef0' : k < 8 ? '#f6e8b8' : '#c8d8e8';
+        ctx.fillStyle = k < 3 ? '#eae8d8' : k < 8 ? '#d8cca6' : '#b2c2d2';
         ctx.fillRect(px, py, 1, 1);
       }
     }
@@ -1476,8 +1486,8 @@
     if (rainAmt > 0.01) {
       const rn = Math.floor(clamp01(rainAmt) * RAIN_N);
       const slant = (0.16 + 0.14 * wind) * (rainAmt > 0.55 ? 1.25 : 1);
-      ctx.fillStyle = tone(night > 0.5 ? '#8aa6c8' : '#d8eef4', state, snap);
-      ctx.globalAlpha = 0.34 + 0.3 * Math.min(1, rainAmt);
+      ctx.fillStyle = tone(night > 0.5 ? '#8098b8' : '#c6dae2', state, snap);
+      ctx.globalAlpha = 0.3 + 0.26 * Math.min(1, rainAmt);
       const sx = Math.max(1, Math.round(slant));
       for (let i = 0; i < rn; i++) {
         const d = rain[i];

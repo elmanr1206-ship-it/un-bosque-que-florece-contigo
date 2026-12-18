@@ -2308,6 +2308,118 @@
     const HALO_WARM = [3, 5, 7].map((r) => glowSprite(r, [255, 232, 158], 0.66));
     const HALO_COOL = [3, 5, 7].map((r) => glowSprite(r, [186, 234, 206], 0.56));
     const HALO_FIRE = glowSprite(3, [198, 238, 150], 0.62);
+
+    /* ---------- capas de luz viva: polvo en los haces y huecos de sol ---------- */
+    const BEAM_BOX = { x: 96, y: 0, w: 260, h: 208 };
+    const makeBeamLayer = (style, seed, rgb) => {
+      const w = BEAM_BOX.w;
+      const h = BEAM_BOX.h;
+      const acc = new Float32Array(w * h);
+      for (const b of SHAFTS) {
+        const spread = style === 0 ? 1.8 : style === 1 ? 1.06 : 0.94;
+        for (let gy = Math.max(0, b.y0); gy <= b.yEnd && gy < H; gy++) {
+          const k = (gy - b.y0) / (b.yEnd - b.y0);
+          const cx = b.x0 + BEAM_DX * (gy - b.y0);
+          const hwBase = b.w + (gy - b.y0) * b.grow;
+          const hw = hwBase * spread;
+          if (hw <= 0.2) continue;
+          const xa = Math.max(BEAM_BOX.x, Math.floor(cx - hw));
+          const xb = Math.min(BEAM_BOX.x + w - 1, Math.ceil(cx + hw));
+          if (xa > xb) continue;
+          const life = Math.pow(1 - k, 0.74) * clamp((gy - b.y0) / b.top + 0.35, 0, 1);
+          const yy = gy - BEAM_BOX.y;
+          for (let gx = xa; gx <= xb; gx++) {
+            const u = (gx - cx) / hw;
+            const au = Math.abs(u);
+            if (au >= 1) continue;
+            const prof = Math.pow(1 - au * au, style === 0 ? 1.12 : 1.5);
+            let st;
+            if (style === 0) {
+              // la misma veta que los haces pintados, para que la luz los siga
+              const u0 = (gx - cx) / hwBase;
+              st = 0.5 + 0.74 * S.fbm2(u0 * 1.7 + b.seed * 2.3, gy * 0.052 + b.seed * 1.9, 2);
+            } else {
+              st = Math.pow(S.fbm2(u * 2.1 + b.seed * 2.3 + seed * 3.7, gy * 0.082 + b.seed * 1.9 + seed, 2), 2.1) * 1.55 + 0.2;
+            }
+            acc[yy * w + (gx - BEAM_BOX.x)] += b.amp * prof * life * st;
+          }
+        }
+      }
+      const cv = S.canvas(w, h);
+      const c2 = S.ctx2d(cv);
+      const img = c2.createImageData(w, h);
+      const d = img.data;
+      const steps = style === 0 ? 8 : style === 1 ? 7 : 4;
+      const gain = style === 0 ? 0.34 : style === 1 ? 0.42 : 0.7;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const gx = x + BEAM_BOX.x;
+          const gy = y + BEAM_BOX.y;
+          let v = acc[y * w + x];
+          if (v < 0.025) continue;
+          if (style === 2) {
+            // polvo fino: sólo los granos más densos destellan
+            const spk = S.noise2(gx * 0.83 + seed * 7.7, gy * 0.91 + seed * 3.1);
+            if (spk < 0.79) continue;
+            v = Math.min(1, v * 0.8) * Math.pow((spk - 0.79) / 0.21, 1.3);
+          } else {
+            v = Math.min(1, v * gain);
+          }
+          const q = Math.floor(v * steps + S.bayer(gx, gy)) / steps;
+          if (q <= 0) continue;
+          const o = (y * w + x) * 4;
+          d[o] = rgb[0];
+          d[o + 1] = rgb[1];
+          d[o + 2] = rgb[2];
+          d[o + 3] = Math.round(Math.min(1, q) * 255);
+        }
+      }
+      c2.putImageData(img, 0, 0);
+      return cv;
+    };
+    const BEAM_LAYERS = [
+      makeBeamLayer(0, 1.7, [255, 237, 196]),
+      makeBeamLayer(1, 4.3, [255, 243, 207]),
+      makeBeamLayer(2, 7.9, [255, 250, 222]),
+    ];
+
+    const DAP_BOX = { x: 0, y: 122, w: W, h: H - 122 };
+    const makeDappleLayer = (seed, rgb) => {
+      const w = DAP_BOX.w;
+      const h = DAP_BOX.h;
+      const cv = S.canvas(w, h);
+      const c2 = S.ctx2d(cv);
+      const img = c2.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const gy = y + DAP_BOX.y;
+        for (let x = 0; x < w; x++) {
+          if (!onLand(x, gy, 1)) continue;
+          const pool = Math.max(sunPatchAt(x, gy), dappleAt(x, gy) * 0.86);
+          if (pool < 0.07) continue;
+          // huecos de hoja que se abren y cierran al mecerse
+          const nz = S.fbm2(x * 0.22 + seed * 5.3, gy * 0.28 + seed * 2.9, 2);
+          const hole = S.smooth(clamp((nz - 0.43) / 0.34, 0, 1));
+          if (hole <= 0.02) continue;
+          const grain = 0.55 + 0.45 * S.noise2(x * 0.57 + seed * 1.3, gy * 0.63 + seed * 4.1);
+          const v = clamp(pool * hole * grain * 0.8, 0, 1);
+          const q = Math.floor(v * 4 + S.bayer(x, gy)) / 4;
+          if (q <= 0) continue;
+          const o = (y * w + x) * 4;
+          d[o] = rgb[0];
+          d[o + 1] = rgb[1];
+          d[o + 2] = rgb[2];
+          d[o + 3] = Math.round(Math.min(1, q) * 255);
+        }
+      }
+      c2.putImageData(img, 0, 0);
+      return cv;
+    };
+    const DAP_LAYERS = [
+      makeDappleLayer(1.3, [255, 238, 186]),
+      makeDappleLayer(6.1, [255, 244, 204]),
+    ];
+
     const motes = [];
     {
       const rndM = S.rng(5151);
@@ -2485,14 +2597,52 @@
       sunPatchAt,
       dappleAt,
       gapLight,
+      // geometría de los haces: el regalo la usa para dispersar su luz
+      shafts: SHAFTS,
+      beamDx: BEAM_DX,
       render(ctx, t, still, env) {
         const M = env && env.map ? env.map : (c) => c;
         const ffScale = env && env.fireflies != null ? env.fireflies : 1;
         const react = env && env.react ? env.react : 0;
+        // densidad de motas (1 = la pintura original); el regalo la baja para
+        // que la luz respire sin que el polen se lea como ruido
+        const moteAmt = env && env.motes != null ? env.motes : 1;
+        const moteLight = !!(env && env.moteLight);
         // env.bg: undefined = fondo original de la ronda 6; null = sin fondo
         // (el consumidor pinta su fondo graduado); canvas = fondo alternativo.
         if (!env || env.bg === undefined) ctx.drawImage(bg, 0, 0);
         else if (env.bg) ctx.drawImage(env.bg, 0, 0);
+
+        // luz viva: polvo suspendido en los haces y huecos de sol en el suelo
+        const beamAmt = env && env.beamAmt != null ? env.beamAmt : 1;
+        const dappleAmt = env && env.dappleAmt != null ? env.dappleAmt : 1;
+        if (beamAmt > 0.015 || dappleAmt > 0.015) {
+          ctx.globalCompositeOperation = 'lighter';
+          if (dappleAmt > 0.015) {
+            const bx0 = Math.round(Math.sin(t * 0.21 + 0.6) * 1.5);
+            const bx1 = Math.round(Math.sin(t * 0.19 + 2.4) * 1.5);
+            ctx.globalAlpha = 0.10 * dappleAmt * (0.82 + 0.18 * Math.sin(t * 0.33 + 1.7));
+            ctx.drawImage(DAP_LAYERS[0], DAP_BOX.x + bx0, DAP_BOX.y);
+            ctx.globalAlpha = 0.075 * dappleAmt * (0.82 + 0.18 * Math.sin(t * 0.29 + 4.1));
+            ctx.drawImage(DAP_LAYERS[1], DAP_BOX.x + bx1, DAP_BOX.y);
+          }
+          if (beamAmt > 0.015) {
+            const b0 = 0.62 + 0.26 * Math.sin(t * 0.37);
+            const b1 = 0.7 + 0.3 * Math.sin(t * 0.43 + 1.9);
+            const ox1 = Math.round(Math.sin(t * 0.18 + 0.4));
+            const oy1 = Math.round(Math.cos(t * 0.15 + 1.2));
+            const ox2 = Math.round(Math.sin(t * 0.24 + 2.6));
+            const oy2 = Math.round(Math.cos(t * 0.2 + 0.3));
+            ctx.globalAlpha = 0.24 * beamAmt * b0;
+            ctx.drawImage(BEAM_LAYERS[0], BEAM_BOX.x, BEAM_BOX.y);
+            ctx.globalAlpha = 0.26 * beamAmt * b1;
+            ctx.drawImage(BEAM_LAYERS[1], BEAM_BOX.x + ox1, BEAM_BOX.y + oy1);
+            ctx.globalAlpha = 0.40 * beamAmt * (0.65 + 0.35 * Math.sin(t * 0.9 + 0.7));
+            ctx.drawImage(BEAM_LAYERS[2], BEAM_BOX.x + ox2, BEAM_BOX.y + oy2);
+          }
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        }
 
         // corriente: estelas que bajan por el cauce
         for (const f of flows) {
@@ -2819,6 +2969,8 @@
 
         // motas de luz: esporas y polen con halo tramado
         for (const m of motes) {
+          if (moteAmt < 0.999 && (m.ph * 7.31) % 1 > moteAmt) continue;
+          if (moteLight && lightAt(m.x, m.y) < 0.14) continue;
           const g = 0.5 + 0.5 * Math.sin(t * m.tw + m.ph);
           const la = m.raw * clamp(0.34 + lightAt(m.x, m.y) * 0.95, 0, 1);
           const lum = g * la + react * 0.14 * la;

@@ -84,7 +84,7 @@
     const scene = (S.scenes || []).find((s) => s.id === 'arroyo');
     if (!scene) return;
     const built = scene.build();
-    R.paletas.init(built.bg);
+    R.paletas.init(built.bg, built);
     R.vida.init(built);
     const mundo = R.mundo;
     mundo.init({
@@ -444,8 +444,12 @@
       built.render(fctx, t, cfg.still, {
         bg: null,
         map: virt.map,
-        fireflies: clamp01(0.28 + snap.night * 0.72),
+        motes: 0.62,
+        moteLight: true,
+        fireflies: clamp01(0.18 + snap.night * 0.5),
         react: islaApi ? islaApi.react() : 0,
+        beamAmt: clamp01(1 - snap.night * 0.82) * (1 - 0.32 * snap.rain) * (1 - 0.22 * snap.fog),
+        dappleAmt: clamp01(1 - snap.night) * (1 - 0.55 * snap.rain) * (1 - 0.4 * snap.fog),
       });
       R.vida.draw(fctx, t, snap, virt);
       R.brujula.draw(fctx, snap);
