@@ -343,23 +343,39 @@
     const K = keyAt(hour);
     const E = EPOCH[epoch] || EPOCH.brisa;
     const C = CLIMA[weather] || CLIMA.despejado;
+    const hh = ((hour % 24) + 24) % 24;
+    let Kc = K.cool;
+    let Kn = K.neutral;
+    let Kw = K.warm;
+    let Kls = K.lightStr;
+    if (refArt) {
+      // La pintura de referencia ya trae su propia luz de mediodía: en horas
+      // centrales despejadas se conserva casi intacta y sólo la tarde, la
+      // noche, la época y el clima la gradúan de verdad.
+      const calm = smoothstep(7.2, 9.0, hh) * (1 - smoothstep(15.6, 17.2, hh));
+      const keep = 1 - 0.84 * calm;
+      const toward = (c) => [c[0] * keep, 1 + (c[1] - 1) * keep, 1 + (c[2] - 1) * keep];
+      Kc = toward(K.cool);
+      Kn = toward(K.neutral);
+      Kw = toward(K.warm);
+      Kls = K.lightStr * (1 - 0.74 * calm);
+    }
     const comb = (base, e, c) => [
       base[0] + e[0] + c[0],
       base[1] * e[1] * c[1],
       base[2] * e[2] * c[2],
     ];
-    const cool = comb(K.cool, E.cool, C.cool);
-    const neutral = comb(K.neutral, E.neutral, C.neutral);
-    const warm = comb(K.warm, E.warm, C.warm);
+    const cool = comb(Kc, E.cool, C.cool);
+    const neutral = comb(Kn, E.neutral, C.neutral);
+    const warm = comb(Kw, E.warm, C.warm);
     const skySat = E.skySat * C.skySat;
     const skyLm = E.skyLm * C.skyLm;
     const sky = K.sky.map((c) => adjust(c, 0, skySat, skyLm));
     let tint = K.light;
     if (E.tintAmt > 0) tint = mixHex(tint, E.tint, E.tintAmt);
     if (C.tintAmt > 0) tint = mixHex(tint, C.tint, C.tintAmt);
-    const lightStr = clamp(K.lightStr + E.light + C.light, 0, 1);
-    const hh = ((hour % 24) + 24) % 24;
-    const soft = smoothstep(7.2, 9.0, hh) * (1 - smoothstep(15.6, 17.2, hh));
+    const lightStr = clamp(Kls + E.light + C.light, 0, 1);
+    const soft = refArt ? 0 : smoothstep(7.2, 9.0, hh) * (1 - smoothstep(15.6, 17.2, hh));
     return { cool, neutral, warm, sky, tint, lightStr, tintRgb: hexToRgb(tint), night: nightAt(hour), soft };
   }
 
@@ -402,8 +418,10 @@
   let wHW = null; // media anchura del cauce por fila
   let shafts = null; // geometría de los haces de la escena
   let shaftDx = 0; // inclinación de los haces por fila
+  let refArt = false; // base pintada de la referencia (sin repintar el cielo)
 
   function init(bgCanvas, built) {
+    refArt = !!(built && built.ref);
     const bctx = bgCanvas.getContext('2d');
     const img = bctx.getImageData(0, 0, W, H);
     baseR = new Uint8Array(N);
@@ -458,9 +476,10 @@
     // región del claro: flood-fill desde el borde superior del dosel (sin corte
     // recto: sigue la luz hasta hundirse en la bruma)
     skyMask = new Uint8Array(N);
-    const X0 = 230;
-    const X1 = 342;
-    const TH = 0.54;
+    const X0 = refArt ? 250 : 230;
+    const X1 = refArt ? 316 : 342;
+    const TH = refArt ? 0.62 : 0.54;
+    const YMAX = refArt ? 108 : MASK_YMAX;
     const stack = [];
     for (let y = 0; y < 5; y++) {
       for (let x = X0; x <= X1; x++) {
@@ -496,7 +515,7 @@
           stack.push(j);
         }
       }
-      if (y < MASK_YMAX - 1) {
+      if (y < YMAX - 1) {
         const j = i + W;
         if (!skyMask[j] && lumAt(j) > TH) {
           skyMask[j] = 1;
@@ -508,7 +527,7 @@
     // suavemente hacia el horizonte (la bruma queda como bruma teñida)
     skyW = new Uint8Array(N);
     skyClip = new Uint8Array(N);
-    for (let y = 0; y < MASK_YMAX + 2 && y < H; y++) {
+    for (let y = 0; y < YMAX + 2 && y < H; y++) {
       const vfade = 1 - smoothstep(62, 104, y);
       for (let x = X0; x <= X1; x++) {
         const i = y * W + x;
@@ -520,6 +539,7 @@
         if (wv >= CLIP_T) skyClip[i] = 1;
       }
     }
+    if (!refArt) {
     /* Cielo del claro (r10): se repinta la abertura con la rampa dithered de
        nueve tonos, sin disco ni halo solar: el sol no se ve, la luz queda
        sólo en el degradado (azul arriba, crema en el horizonte). Las ramas y
@@ -584,6 +604,7 @@
         baseB[i] = Math.round(clampByte(baseB[i] * k));
       }
     }
+    } // fin de la preparación propia de la pintura antigua (no para la referencia)
 
     // estrellas fijas dentro del cielo abierto
     const rnd = rng(0x5eed12);
@@ -744,7 +765,7 @@
           const band = ry * (1 - smoothstep(190, 238, x));
           if (band > 0.01) {
             const far = smoothstep(0.22, 0.36, L) * (1 - smoothstep(0.6, 0.82, L));
-            const farW = far * band * (0.3 + 0.1 * day);
+            const farW = far * band * (refArt ? 0.05 + 0.06 * night : 0.3 + 0.1 * day);
             if (farW > 0.004) {
               d[o] = clampByte(r0 + (har - r0) * farW);
               d[o + 1] = clampByte(g0 + (hag - g0) * farW);
@@ -752,7 +773,7 @@
               continue;
             }
             const mid = smoothstep(0.11, 0.19, L) * (1 - smoothstep(0.24, 0.34, L));
-            const midW = mid * band * 0.12;
+            const midW = mid * band * (refArt ? 0.03 : 0.12);
             if (midW > 0.004) {
               d[o] = clampByte(r0 + (har - r0) * midW);
               d[o + 1] = clampByte(g0 + (hag - g0) * midW);
@@ -760,7 +781,7 @@
               continue;
             }
           }
-          const near = (1 - smoothstep(0.06, 0.17, L)) * nearRow;
+          const near = (1 - smoothstep(0.06, 0.17, L)) * nearRow * (refArt ? 0.22 : 1);
           if (near > 0.01) {
             const l255 = L * 255;
             const k = 1 - 0.11 * near;
@@ -774,7 +795,7 @@
 
     /* 0) dispersión en el aire a lo largo de los haces: la luz volumétrica
        sigue las vetas pintadas y se posa sobre troncos, bruma y follaje. */
-    if (shafts && shafts.length) {
+    if (shafts && shafts.length && !refArt) {
       const [sr0, sg0, sb0] = shaftC;
       const shK = (0.03 + 0.052 * day) * (1 - 0.5 * storm) * (1 - 0.22 * fogAmt);
       for (const b of shafts) {
@@ -819,6 +840,7 @@
     if (skyW) {
       const [cr, cg, cb] = coreC;
       const [hr, hg, hb] = hazeC;
+      const skyRefK = refArt ? 0.24 + 0.26 * night : 1;
       for (let y = 0; y < 116; y++) {
         const vfade = 1 - smoothstep(54, 112, y);
         for (let x = 230; x <= 346; x++) {
@@ -833,7 +855,7 @@
           if (rad > 0.012) {
             const vein = 0.52 + 0.72 * fbm2(x * 0.115 + 1.7, y * 0.045 + 3.3, 2);
             const fan = 0.72 + 0.28 * Math.sin((x - 287) * 0.19 + y * 0.05 + 1.2);
-            const core = rad * vein * fan * vfade * s * (0.09 + 0.055 * day);
+            const core = rad * vein * fan * vfade * s * (0.09 + 0.055 * day) * skyRefK;
             const wCore = ditherStep(core, x, y, 22);
             if (wCore > 0) {
               d[o] = clampByte(d[o] + (cr - d[o]) * wCore);
@@ -843,7 +865,7 @@
           }
           const hz = smoothstep(26, 80, y) * (1 - smoothstep(92, 112, y));
           if (hz > 0.012) {
-            const wHz = ditherStep(hz * s * vfade * (0.04 + 0.025 * (1 - day)), x, y, 16);
+            const wHz = ditherStep(hz * s * vfade * (0.04 + 0.025 * (1 - day)) * skyRefK, x, y, 16);
             if (wHz > 0) {
               d[o] = clampByte(d[o] + (hr - d[o]) * wHz);
               d[o + 1] = clampByte(d[o + 1] + (hg - d[o + 1]) * wHz);
@@ -869,7 +891,7 @@
       const b13 = blurField(hl, 13);
       const b27 = blurField(hl, 27);
       const [br, bgc, bb] = bloomC;
-      const gain = (0.24 + 0.10 * day) * (1 - 0.3 * storm);
+      const gain = (0.24 + 0.10 * day) * (1 - 0.3 * storm) * (refArt ? 0.3 + 0.22 * night : 1);
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const i = y * W + x;
@@ -899,7 +921,7 @@
           if (p < 0.05) continue;
           // el agua ya no recibe crema aquí: su reflejo va por franjas (r9)
           if (fWater[i] > 0.22) continue;
-          const wP = p * (0.17 * day * sunK + 0.03);
+          const wP = p * (0.17 * day * sunK + 0.03) * (refArt ? 0.25 : 1);
           const w = ditherStep(clamp01(wP), x, y, 16);
           if (w <= 0) continue;
           const o = i * 4;
@@ -919,6 +941,7 @@
       const [mr, mg, mb] = wMidC;
       const [hr, hg, hb] = wHiC;
       const [cr, cg, cb] = cremaC;
+      const refWaterK = refArt ? 0.3 + 0.34 * night : 1;
       for (let y = 108; y < H; y++) {
         const row = y * W;
         const cxw = wCX[y];
@@ -939,7 +962,7 @@
           const col = 1 - 0.5 * au * au;
           const o = i * 4;
           // 4a · tinte de fondo: el agua toma la temperatura del cielo
-          const shW = 0.2 * colY * fres * col * (0.7 + 0.3 * wtr);
+          const shW = 0.2 * colY * fres * col * (0.7 + 0.3 * wtr) * refWaterK;
           d[o] = clampByte(d[o] + (lr - d[o]) * shW);
           d[o + 1] = clampByte(d[o + 1] + (lg - d[o + 1]) * shW);
           d[o + 2] = clampByte(d[o + 2] + (lb - d[o + 2]) * shW);
@@ -952,7 +975,7 @@
           // 4b · cinta turquesa en los senos altos de la ola
           const r1 = smoothstep(0.56, 0.82, crest) * amp * colY * fres * col * dayK;
           if (r1 > 0.004) {
-            const a = r1 * 0.34;
+            const a = r1 * 0.34 * refWaterK;
             d[o] = clampByte(d[o] + (mr - d[o]) * a);
             d[o + 1] = clampByte(d[o + 1] + (mg - d[o + 1]) * a);
             d[o + 2] = clampByte(d[o + 2] + (mb - d[o + 2]) * a);
@@ -960,7 +983,7 @@
           // 4c · celeste en las crestas, cortadas en tramos por seg
           const r2 = smoothstep(0.82, 0.97, crest) * smoothstep(0.4, 0.68, seg) * colY * fres * col * dayK;
           if (r2 > 0.004) {
-            const a = r2 * 0.26;
+            const a = r2 * 0.26 * refWaterK;
             d[o] = clampByte(d[o] + (hr - d[o]) * a);
             d[o + 1] = clampByte(d[o + 1] + (hg - d[o + 1]) * a);
             d[o + 2] = clampByte(d[o + 2] + (hb - d[o + 2]) * a);
@@ -972,7 +995,7 @@
             const brk = smoothstep(0.38, 0.62, vnoise(x * 0.1 + 1.8, y * 0.46 + 6.1));
             const r3 = smoothstep(0.52, 0.84, crc) * brk * beam * colY * fres * col * (0.14 + 0.86 * day);
             if (r3 > 0.004) {
-              const a = r3 * 0.28;
+              const a = r3 * 0.28 * refWaterK;
               d[o] = clampByte(d[o] + (cr - d[o]) * a);
               d[o + 1] = clampByte(d[o + 1] + (cg - d[o + 1]) * a);
               d[o + 2] = clampByte(d[o + 2] + (cb - d[o + 2]) * a);

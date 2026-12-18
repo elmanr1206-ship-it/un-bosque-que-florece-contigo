@@ -58,6 +58,12 @@
     if (h >= 4.5 && h < 6.5) return 1 - smooth(clamp((h - 4.5) / 2, 0, 1));
     return 0;
   }
+  function temperatureAt(h, night, rain, fog) {
+    // 24 °C de día despejado; baja de noche y con lluvia o niebla.
+    const wave = Math.cos(((h - 14) / 24) * Math.PI * 2);
+    const t = 22 + 2.4 * wave - 1.2 * night - 3.2 * rain - 1.0 * fog;
+    return Math.round(t);
+  }
 
   let cfg = null;
   let state = null;
@@ -106,6 +112,7 @@
       weatherT: 0,
       phase: 'calm',
       bias,
+      temperature: 24,
       night: 0,
       rain: 0,
       fog: 0,
@@ -229,6 +236,7 @@
     snap.wind = state.wind;
     snap.swell = state.swell;
     snap.rainbow = rainbow;
+    snap.temperature = temperatureAt(h, night, state.rain, state.fog);
     snap.astro = R.paletas.astroPos(h);
     snap.hourStep = R.paletas.hourStep(h);
     snap.pinned = cfg.pinned;
