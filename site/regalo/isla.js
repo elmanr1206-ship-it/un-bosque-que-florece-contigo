@@ -33,10 +33,10 @@
   ];
 
   /* Lienzo lógico de la isla y geometría (px lógicos). En reposo la cápsula
-     coincide con el HUD de madera de la referencia (≈59×83 px de bosque). */
+     coincide con el HUD de madera de la referencia (≈58×15 px de bosque). */
   const CW = 200;
   const CH = 52;
-  const REST = { x: 59, y: 15, w: 83, h: 21 };
+  const REST = { x: 60, y: 15, w: 80, h: 21 };
   const EXP = { x: 6, y: 5, w: 188, h: 42 };
 
   /* Cajas de control en coordenadas lógicas del lienzo. Sin flechas de
@@ -59,28 +59,35 @@
     cream: '#f7ecd2', dim: '#a8987d', accent: '#ffcf73', accentDim: '#7a5f36',
     moss: '#5f8238', mossHi: '#a4c85c', groove: '#120e0a', shadow: '#05070a',
     vinyl: '#171c27', vinylLo: '#0c1018', vinylHi: '#42536b', label: '#e8b45a', labelLo: '#a87834',
-    /* HUD de madera de la referencia: borde claro, corteza oscura, panel
-       #302018, corchetes y texto dorado, iconos de sol/altavoz. */
-    hudLit: '#c68f57', hudMid: '#72452f', hudPanel: '#302018', hudPanelHi: '#3a251a',
-    hudBar: '#d29c5e', hudSep: '#a97044', hudInk: '#f4d585',
-    hudSun: '#fed267', hudSunHi: '#ffe49a', hudSunLo: '#e0a53f', hudIcon: '#f5d378',
+    /* HUD de madera de la referencia: canto superior #9d6a3b, esquinas y
+       canto inferior claros, corteza #73452d, costado izquierdo #7a4a30,
+       canto derecho #b3804a, panel #33221b y dorados de iconos/texto. */
+    hudRim: '#9d6a3b', hudLit: '#c68f57', hudSill: '#a97243',
+    hudMid: '#73452d', hudSide: '#7a4a30', hudEdge: '#b3804a', hudShade: '#45291b',
+    hudPanel: '#33221b', hudPanelLo: '#2c1913', hudPanelHi: '#3a271d',
+    hudBar: '#dcab68', hudSep: '#a97044', hudInk: '#f4d585',
+    hudSun: '#fed267', hudSunHi: '#ffe08a', hudSunLo: '#dcb044', hudIcon: '#f5d378',
   };
   const PAL_DUSK = {
     bark: '#3f2a1c', barkLit: '#a06434', barkHi: '#704524', panel: '#1d1410', panelHi: '#2a1c14',
     cream: '#ffe9c8', dim: '#c09a7c', accent: '#ffb865', accentDim: '#7c5432',
     moss: '#667f38', mossHi: '#b0c866', groove: '#140d09', shadow: '#060509',
     vinyl: '#191620', vinylLo: '#0d0b12', vinylHi: '#503d4e', label: '#f0b45a', labelLo: '#a87834',
-    hudLit: '#b57a46', hudMid: '#653c26', hudPanel: '#281a14', hudPanelHi: '#332018',
-    hudBar: '#e0b070', hudSep: '#b07a48', hudInk: '#ffe9c8',
-    hudSun: '#ffc070', hudSunHi: '#ffdc9c', hudSunLo: '#d98f3e', hudIcon: '#f2c68a',
+    hudRim: '#b27a45', hudLit: '#d29a5c', hudSill: '#bf8448',
+    hudMid: '#653c26', hudSide: '#6d422a', hudEdge: '#c28c4f', hudShade: '#3f271b',
+    hudPanel: '#2b1c16', hudPanelLo: '#241611', hudPanelHi: '#33211a',
+    hudBar: '#e8b26d', hudSep: '#b5804d', hudInk: '#ffe9c8',
+    hudSun: '#ffc070', hudSunHi: '#ffdc9c', hudSunLo: '#de963f', hudIcon: '#f2c68a',
   };
   const PAL_NIGHT = {
     bark: '#232b30', barkLit: '#6b5d42', barkHi: '#3c4a4d', panel: '#0f1920', panelHi: '#18262d',
     cream: '#f1f0e2', dim: '#9cadb0', accent: '#ffd98a', accentDim: '#8a774a',
     moss: '#4f8175', mossHi: '#9bd5bd', groove: '#070d13', shadow: '#020507',
     vinyl: '#101a26', vinylLo: '#070d15', vinylHi: '#48607c', label: '#f2c97a', labelLo: '#a07f47',
-    hudLit: '#7d6d4e', hudMid: '#3d3328', hudPanel: '#101a21', hudPanelHi: '#17232b',
-    hudBar: '#cbb98b', hudSep: '#96825f', hudInk: '#f1e7c8',
+    hudRim: '#7d6d4e', hudLit: '#9c8a62', hudSill: '#8a7a58',
+    hudMid: '#3d3328', hudSide: '#43382b', hudEdge: '#9b895f', hudShade: '#2a251e',
+    hudPanel: '#152027', hudPanelLo: '#101a21', hudPanelHi: '#1c2a32',
+    hudBar: '#d6c596', hudSep: '#9a8763', hudInk: '#f1e7c8',
     hudSun: '#ffd98a', hudSunHi: '#ffe9b4', hudSunLo: '#c9a35a', hudIcon: '#e7d7a8',
   };
 
@@ -719,14 +726,15 @@
     applyMode();
 
     /* ---------- texto 1-bit en caché ---------- */
-    function pixelText(text, color) {
-      const key = text + '|' + color;
+    function pixelText(text, color, size) {
+      const px = size || 8;
+      const key = text + '|' + color + '|' + px;
       let c = textCache.get(key);
       if (c) return c;
       const pad = 2;
       const off = document.createElement('canvas');
       const mctx = off.getContext('2d');
-      const font = '8px "Departure Mono", "Courier New", monospace';
+      const font = px + 'px "Departure Mono", "Courier New", monospace';
       mctx.font = font;
       const tw = Math.max(1, Math.ceil(mctx.measureText(text).width));
       off.width = tw + pad * 2;
@@ -738,8 +746,10 @@
       const im = mctx.getImageData(0, 0, off.width, off.height);
       const d = im.data;
       const rgb = hexRgb(color);
+      // en tamaños pequeños el HUD necesita trazos algo más gruesos
+      const minA = px <= 7 ? 96 : 128;
       for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] >= 128) {
+        if (d[i + 3] >= minA) {
           d[i] = rgb[0];
           d[i + 1] = rgb[1];
           d[i + 2] = rgb[2];
@@ -881,101 +891,104 @@
       const expAlpha = stepAlpha((openT - 0.25) / 0.75);
       const playCol = broken ? pal.dim : playing ? pal.accent : pal.cream;
 
-      /* sombra dura y marco de madera de la referencia: canto claro
-         arriba/abajo, corteza oscura de 2 px y panel interior cálido */
-      fillCapsule(c, rect.x + 1, rect.y + 2, rect.w, rect.h, pal.shadow, 0);
-      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudLit, 0);
-      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudMid, 1);
-      // los laterales pierden el canto claro: solo arriba/abajo va iluminado
+      /* sombra dura y marco de madera de la referencia: canto superior
+         #9d6a3b, dos filas de corteza, panel interior con sombra arriba,
+         costado izquierdo #7a4a30, borde oscuro y canto claro derecho,
+         dos filas de corteza abajo y canto inferior claro. */
+      const rx = rect.x;
+      const ry = rect.y;
+      const rw = rect.w;
+      const rh = rect.h;
+      // sombra inferior y esquina izquierda
+      c.fillStyle = pal.shadow;
+      c.fillRect(rx + 3, ry + rh, rw - 6, 1);
+      c.fillRect(rx + 1, ry + rh - 1, 1, 1);
+      // canto superior y filas de corteza
+      c.fillStyle = pal.hudRim;
+      c.fillRect(rx + 3, ry, rw - 6, 1);
       c.fillStyle = pal.hudMid;
-      c.fillRect(rect.x, rect.y + 4, 1, rect.h - 8);
-      c.fillRect(rect.x + rect.w - 1, rect.y + 4, 1, rect.h - 8);
-      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudMid, 2);
-      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudPanel, 3);
-      // luz interior muy tenue en el borde superior del panel
-      c.fillStyle = pal.hudPanelHi;
-      c.fillRect(rect.x + 7, rect.y + 3, rect.w - 14, 1);
-
-      /* brizna de musgo en la esquina superior izquierda */
-      const mx = rect.x + 5;
-      const my = rect.y;
-      plot(c, mx, my - 1, 1, 1, pal.mossHi);
-      plot(c, mx + 1, my - 2, 1, 1, pal.mossHi);
-      plot(c, mx - 1, my, 2, 1, pal.moss);
-      plot(c, mx + 1, my + 1, 1, 1, pal.moss);
-      plot(c, rect.x + 2, rect.y + 3, 1, 1, pal.moss);
-      if (!reduced && pulse > 0.62) plot(c, mx + 2, my + 1, 1, 1, pal.mossHi);
+      c.fillRect(rx + 1, ry + 1, rw - 2, 2);
+      // esquinas iluminadas
+      plot(c, rx + 1, ry + 1, 1, 1, pal.hudLit);
+      plot(c, rx + rw - 2, ry + 1, 1, 1, pal.hudRim);
+      plot(c, rx, ry + 2, 1, 1, pal.hudLit);
+      plot(c, rx + rw - 1, ry + 2, 1, 1, pal.hudLit);
+      // cuerpo del panel (de ry+3 a ry+rh-4)
+      const topInner = ry + 3;
+      const botInner = ry + rh - 4;
+      for (let yy = topInner; yy <= botInner; yy++) {
+        const inner = yy === topInner ? pal.hudPanelLo : pal.hudPanel;
+        plot(c, rx, yy, 1, 1, pal.hudSide);
+        plot(c, rx + 1, yy, rw - 4, 1, inner);
+        plot(c, rx + rw - 3, yy, 2, 1, pal.hudShade);
+        plot(c, rx + rw - 1, yy, 1, 1, pal.hudEdge);
+      }
+      // fila de luz muy tenue en el borde superior del panel
+      plot(c, rx + 4, topInner, rw - 9, 1, pal.hudPanelHi);
+      // dos filas de corteza inferior y canto inferior claro
+      c.fillStyle = pal.hudMid;
+      c.fillRect(rx + 1, ry + rh - 3, rw - 2, 2);
+      plot(c, rx + 1, ry + rh - 3, 1, 1, pal.hudLit);
+      plot(c, rx + rw - 2, ry + rh - 3, 1, 1, pal.hudSill);
+      c.fillStyle = pal.hudSill;
+      c.fillRect(rx + 3, ry + rh - 1, rw - 6, 1);
 
       /* contenido recortado a la cápsula mientras el marco crece */
       c.save();
       c.beginPath();
-      c.rect(rect.x, rect.y, rect.w, rect.h);
+      c.rect(rx, ry, rw, rh);
       c.clip();
 
       if (restAlpha > 0) {
         c.save();
         c.globalAlpha = restAlpha;
         /* ----- reposo: HUD [sol | 24°C | altavoz], sin palabras ----- */
-        const panelX = rect.x + 3;
-        const panelY = rect.y + 3;
-        const panelW = rect.w - 6;
-        const panelH = rect.h - 6;
-        const midY = Math.floor(rect.y + rect.h / 2);
+        const midY = Math.floor(ry + rh / 2);
         c.save();
         c.beginPath();
-        c.rect(panelX, panelY, panelW, panelH);
+        c.rect(rx + 2, topInner, rw - 5, rh - 7);
         c.clip();
 
-        // corchetes verticales claros
-        const brY = midY - 4;
-        const brH = 9;
-        c.fillStyle = pal.hudBar;
-        plot(c, panelX + 3, brY, 1, brH, pal.hudBar);
-        plot(c, panelX + panelW - 6, brY, 1, brH, pal.hudBar);
-
-        // sol: cuerpo redondeado de 5×5, brillo y rayos
-        const sunX = panelX + 15;
-        const sunY = midY;
-        c.fillStyle = pal.hudSun;
-        c.fillRect(sunX - 1, sunY - 2, 3, 1);
-        c.fillRect(sunX - 2, sunY - 1, 5, 3);
-        c.fillRect(sunX - 1, sunY + 2, 3, 1);
-        plot(c, sunX - 1, sunY - 1, 1, 1, pal.hudSunHi);
-        plot(c, sunX, sunY - 2, 1, 1, pal.hudSunHi);
-        c.fillStyle = pal.hudSunLo;
-        c.fillRect(sunX - 1, sunY + 2, 3, 1);
-        c.fillStyle = pal.hudSun;
-        plot(c, sunX, sunY - 5, 1, 1, pal.hudSun);
-        plot(c, sunX, sunY + 5, 1, 1, pal.hudSun);
-        plot(c, sunX - 6, sunY, 1, 1, pal.hudSun);
-        plot(c, sunX + 6, sunY, 1, 1, pal.hudSun);
-        plot(c, sunX - 4, sunY - 4, 1, 1, pal.hudSunLo);
-        plot(c, sunX + 4, sunY - 4, 1, 1, pal.hudSunLo);
-        plot(c, sunX - 4, sunY + 4, 1, 1, pal.hudSunLo);
-        plot(c, sunX + 4, sunY + 4, 1, 1, pal.hudSunLo);
-
-        // separadores verticales
-        const sep1 = panelX + 24;
-        const sep2 = panelX + 49;
+        // corchetes verticales (1 px) y separadores
+        plot(c, rx + 5, midY - 4, 1, 9, pal.hudBar);
+        plot(c, rx + rw - 7, midY - 4, 1, 9, pal.hudBar);
+        const sep1 = rx + 26;
+        const sep2 = rx + 51;
         plot(c, sep1, midY - 3, 1, 8, pal.hudSep);
         plot(c, sep2, midY - 3, 1, 8, pal.hudSep);
 
-        // temperatura en Departure Mono (único dato del HUD, no es palabra)
-        const tx = pixelText(tempC + '°C', pal.hudInk);
-        const txX = Math.round((sep1 + sep2) / 2 - tx.w / 2);
+        // sol: cuerpo redondeado 4×4 con brillo y rayos superior/inferior
+        const sunX = rx + 15;
+        c.fillStyle = pal.hudSun;
+        plot(c, sunX, midY - 4, 1, 1, pal.hudSun);
+        plot(c, sunX, midY + 6, 1, 1, pal.hudSun);
+        c.fillRect(sunX - 1, midY - 1, 3, 1);
+        c.fillRect(sunX - 1, midY, 4, 2);
+        c.fillRect(sunX - 1, midY + 2, 3, 1);
+        plot(c, sunX - 1, midY, 1, 1, pal.hudSunHi);
+        plot(c, sunX, midY - 1, 1, 1, pal.hudSunHi);
+        plot(c, sunX + 2, midY + 1, 1, 1, pal.hudSunLo);
+        plot(c, sunX + 1, midY + 2, 1, 1, pal.hudSunLo);
+
+        // temperatura en Departure Mono, 7 px (dato, no palabra)
+        const tx = pixelText(tempC + '°C', pal.hudInk, 7);
+        const txX = Math.round(rx + 39 - tx.w / 2);
         c.drawImage(tx.canvas, txX - tx.pad, midY - 3);
 
-        // altavoz: caja + cono; ondas tenues en pausa y doradas al sonar
-        const spkX = sep2 + 5;
+        // altavoz compacto y ondas punteadas (doradas al sonar)
+        const spkX = rx + 57;
         const spkCol = broken ? pal.dim : pal.hudIcon;
         c.fillStyle = spkCol;
-        c.fillRect(spkX, midY - 1, 2, 3);
-        c.fillRect(spkX + 2, midY - 2, 1, 5);
-        c.fillRect(spkX + 3, midY - 3, 2, 7);
-        const waveCol = broken ? pal.dim : pal.hudSep;
-        drawArc(c, spkX + 4, midY, 4, -0.78, 0.78, waveCol);
-        const outerCol = broken ? pal.dim : playing ? (pulse > 0.45 ? pal.hudSun : pal.hudSunLo) : pal.hudSep;
-        drawArc(c, spkX + 4, midY, 6.5, -0.72, 0.72, outerCol);
+        c.fillRect(spkX, midY, 2, 3);
+        c.fillRect(spkX + 2, midY, 1, 3);
+        c.fillRect(spkX + 3, midY - 1, 1, 5);
+        c.fillRect(spkX + 4, midY - 1, 1, 5);
+        const w1 = broken ? pal.dim : playing ? (pulse > 0.45 ? pal.hudSun : pal.hudSunLo) : pal.hudSep;
+        const w2 = broken ? pal.dim : pal.hudSep;
+        plot(c, spkX + 6, midY - 1, 1, 1, w1);
+        plot(c, spkX + 6, midY + 2, 1, 1, w1);
+        plot(c, spkX + 8, midY + 4, 1, 1, w2);
+        plot(c, spkX + 11, midY + 4, 1, 1, w2);
 
         c.restore();
         c.restore();
