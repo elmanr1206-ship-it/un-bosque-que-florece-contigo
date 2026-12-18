@@ -221,7 +221,9 @@
           const au = Math.abs(u);
           if (au >= 1) continue;
           const streak = 0.52 + 0.68 * fbm2((x - cx) / hw * 1.8 + b.seed * 2.3, y * 0.05 + b.seed * 1.7 + phase, 2);
-          const p = Math.pow(1 - au * au, 1.3) * life * streak * b.amp;
+          // la abertura de cielo ya está pintada: los haces no la traman encima
+          const skyCut = 1 - 0.94 * clamp01(gapLight(x, y) * 1.1);
+          const p = Math.pow(1 - au * au, 1.3) * life * streak * b.amp * skyCut;
           if (p < 0.03) continue;
           if (bay(x, y) > Math.min(1, p * 1.8)) continue;
           const o = (y * W + x) * 4;
@@ -472,9 +474,9 @@
       const ox0 = Math.round(Math.sin(tm * 0.21 + 0.6) * 1.5);
       const ox1 = Math.round(Math.sin(tm * 0.19 + 2.4) * 1.5);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.105 * dappleAmt * (0.82 + 0.18 * Math.sin(tm * 0.33 + 1.7));
+      ctx.globalAlpha = 0.085 * dappleAmt * (0.82 + 0.18 * Math.sin(tm * 0.33 + 1.7));
       ctx.drawImage(DAPPLE_LAYERS[0], ox0, 0);
-      ctx.globalAlpha = 0.08 * dappleAmt * (0.82 + 0.18 * Math.sin(tm * 0.29 + 4.1));
+      ctx.globalAlpha = 0.065 * dappleAmt * (0.82 + 0.18 * Math.sin(tm * 0.29 + 4.1));
       ctx.drawImage(DAPPLE_LAYERS[1], ox1, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
@@ -612,7 +614,9 @@
     const moteK = (0.62 + 0.38 * day) * (1 - 0.35 * rain) * (1 - 0.22 * fog);
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i];
-      if (m.filt > moteAmt + 0.16) continue;
+      if (m.filt > moteAmt + 0.06) continue;
+      // el cielo abierto de la referencia queda limpio, sin polen encima
+      if (gapLight(m.x, m.y) > 0.55) continue;
       const L = lightAt(m.x, m.y);
       if (moteLight && L < 0.13) continue;
       const tw = 0.5 + 0.5 * Math.sin(tm * m.tw + m.ph);
@@ -622,7 +626,7 @@
       const y = Math.round(m.y + Math.cos(tm * m.sp * 0.82 + m.ph * 1.7) * m.ry + Math.sin(tm * m.sp * 0.53 + m.ph) * 1.0);
       if (x < 0 || x >= W || y < 0 || y >= H) continue;
       if (m.big) {
-        ctx.globalAlpha = clamp01((lum - 0.15) * 1.7) * 0.7 * moteK;
+        ctx.globalAlpha = clamp01((lum - 0.15) * 1.7) * 0.55 * moteK;
         ctx.drawImage(m.cool ? GLOW_COOL : GLOW_WARM, x - 3, y - 3);
       }
       ctx.globalAlpha = clamp01((lum - 0.11) * 2.5) * moteK;

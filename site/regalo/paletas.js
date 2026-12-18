@@ -840,7 +840,7 @@
     if (skyW) {
       const [cr, cg, cb] = coreC;
       const [hr, hg, hb] = hazeC;
-      const skyRefK = refArt ? 0.24 + 0.26 * night : 1;
+      const skyRefK = refArt ? 0.05 + 0.32 * night : 1;
       for (let y = 0; y < 116; y++) {
         const vfade = 1 - smoothstep(54, 112, y);
         for (let x = 230; x <= 346; x++) {
@@ -891,7 +891,7 @@
       const b13 = blurField(hl, 13);
       const b27 = blurField(hl, 27);
       const [br, bgc, bb] = bloomC;
-      const gain = (0.24 + 0.10 * day) * (1 - 0.3 * storm) * (refArt ? 0.3 + 0.22 * night : 1);
+      const gain = (0.24 + 0.10 * day) * (1 - 0.3 * storm) * (refArt ? 0.18 + 0.25 * night : 1);
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const i = y * W + x;
@@ -921,7 +921,7 @@
           if (p < 0.05) continue;
           // el agua ya no recibe crema aquí: su reflejo va por franjas (r9)
           if (fWater[i] > 0.22) continue;
-          const wP = p * (0.17 * day * sunK + 0.03) * (refArt ? 0.25 : 1);
+          const wP = p * (0.17 * day * sunK + 0.03) * (refArt ? 0.18 : 1);
           const w = ditherStep(clamp01(wP), x, y, 16);
           if (w <= 0) continue;
           const o = i * 4;
@@ -1162,7 +1162,9 @@
     // nubes r10: cúmulos de cuerpo tramado en el borde, luz cenital y panza
     // en sombra, en rampa de cinco tonos según clima y hora. Ya no hay sol ni
     // luna visibles; ellas eran el astro y el disco que aquí se dibujaban.
-    if (clouds.length) {
+    // Con la pintura de referencia (refArt) la apertura ya trae su propio
+    // cielo pintado: no se le superponen nubes procedurales.
+    if (clouds.length && !refArt) {
       const rainK = clamp01((rain - 0.12) / 0.4);
       const fogK = clamp01((fog - 0.15) / 0.5);
       const ramp = rainK > 0.5 ? CLOUD_RAMPS.rain : fogK > 0.4 ? CLOUD_RAMPS.fog : CLOUD_RAMPS.clear;
