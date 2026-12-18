@@ -11,6 +11,8 @@
   const FPS = 24;
   const FRAME_MS = 1000 / FPS;
   const DAY_MIN = 7.5;
+  const PORTRAIT_FOCUS_X = 204;
+  const ISLA_EXPANDED_W = 188;
   const WEATHERS = ['despejado', 'llovizna', 'aguacero', 'niebla', 'rafaga'];
 
   function clamp(v, a, b) {
@@ -104,7 +106,7 @@
 
     let islaApi = null;
     try {
-      islaApi = R.isla.init({ root: islaRoot, scale: 2 });
+      islaApi = R.isla.init({ root: islaRoot, scale: 2, reduced: cfg.reduced });
     } catch (e) {
       islaApi = null;
     }
@@ -176,10 +178,15 @@
     function layout() {
       const vw = Math.max(1, window.innerWidth || W);
       const vh = Math.max(1, window.innerHeight || H);
-      fit = Math.min(vw / W, vh / H);
+      const portrait = vw < vh && vw <= 760;
+      // En vertical el bosque llena la pantalla. El recorte mira al claro y al
+      // arroyo; en los demás formatos conservamos el encaje completo aprobado.
+      fit = portrait ? Math.max(vw / W, vh / H) : Math.min(vw / W, vh / H);
       artW = W * fit;
       artH = H * fit;
-      artL = Math.round((vw - artW) / 2);
+      artL = portrait
+        ? clamp(Math.round(vw / 2 - PORTRAIT_FOCUS_X * fit), vw - artW, 0)
+        : Math.round((vw - artW) / 2);
       artT = Math.round((vh - artH) / 2);
       screenCv.style.width = artW + 'px';
       screenCv.style.height = artH + 'px';
@@ -195,15 +202,27 @@
       }
       sctx.imageSmoothingEnabled = false;
 
-      // isla: cápsula centrada sobre el arte, algo menor que la escena
-      islaScale = Math.max(0.85, fit * 0.72);
+      // La isla responde al viewport visible, no al centro del lienzo recortado.
+      // Su límite de ancho deja 12 px de aire por lado incluso en un teléfono.
+      islaScale = Math.max(0.85, Math.min(fit * 0.72, (vw - 24) / ISLA_EXPANDED_W));
       if (islaApi) islaApi.setScale(islaScale);
       const cw = 200;
       const ch = 52;
       islaRoot.style.width = cw * islaScale + 'px';
       islaRoot.style.height = ch * islaScale + 'px';
-      islaRoot.style.left = artL + artW / 2 - (cw / 2) * islaScale + 'px';
-      islaRoot.style.top = artT + 'px';
+      islaRoot.style.left = vw / 2 - (cw / 2) * islaScale + 'px';
+      const islaTop = Math.max(0, artT) + (portrait ? 8 : 0);
+      islaRoot.style.top = 'max(' + islaTop + 'px, env(safe-area-inset-top, 0px))';
+
+      // La brújula vive en coordenadas del bosque: recibe el rectángulo que
+      // realmente se ve para no quedar fuera del recorte vertical.
+      if (R.brujula.layout) {
+        const vx = clamp(-artL / fit, 0, W);
+        const vy = clamp(-artT / fit, 0, H);
+        const vr = clamp((vw - artL) / fit, 0, W);
+        const vb = clamp((vh - artT) / fit, 0, H);
+        R.brujula.layout({ x: vx, y: vy, w: Math.max(0, vr - vx), h: Math.max(0, vb - vy) }, portrait);
+      }
 
       motaScale = Math.max(0.6, fit);
       if (motaCv) {
@@ -272,7 +291,7 @@
       updatePointer(e);
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
       if (!pointer.inside) return;
-      const r = R.brujula.pointerDown(pointer.x, pointer.y);
+      const r = R.brujula.pointerDown(pointer.x, pointer.y, pointer.type);
       if (r && r.consumed) {
         if (r.item) pick(r.item);
         if (e.cancelable) e.preventDefault();
@@ -444,11 +463,11 @@
       built.render(fctx, t, cfg.still, {
         bg: null,
         map: virt.map,
-        motes: 0.62,
+        motes: 0.4,
         moteLight: true,
-        fireflies: clamp01(0.18 + snap.night * 0.5),
+        fireflies: clamp01(snap.night * 0.5),
         react: islaApi ? islaApi.react() : 0,
-        beamAmt: clamp01(1 - snap.night * 0.82) * (1 - 0.32 * snap.rain) * (1 - 0.22 * snap.fog),
+        beamAmt: clamp01(0.9 - snap.night * 0.76) * (1 - 0.34 * snap.rain) * (1 - 0.24 * snap.fog),
         dappleAmt: clamp01(1 - snap.night) * (1 - 0.55 * snap.rain) * (1 - 0.4 * snap.fog),
       });
       R.vida.draw(fctx, t, snap, virt);

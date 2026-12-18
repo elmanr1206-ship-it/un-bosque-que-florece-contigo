@@ -121,7 +121,8 @@
     pal = R.paletas;
     skymask = pal.skyMask();
 
-    /* halo cálido de luciérnaga (11×11, tramado a mano) */
+    /* halo cálido de luciérnaga (11×11, tramado a mano): breve y ligero,
+       con alfa horneada para no leerse como un disco dorado */
     halo = document.createElement('canvas');
     halo.width = 11;
     halo.height = 11;
@@ -132,17 +133,15 @@
         const dx = x - 5;
         const dy = y - 5;
         const d = Math.sqrt(dx * dx + dy * dy);
-        if (d > 5.2) continue;
-        const dens = d < 2 ? 0.9 : d < 3.4 ? 0.5 : 0.24;
-        const b = (S.bayer(x, y) + 0.5 / 16);
+        if (d > 4.1) continue;
+        const dens = d < 1.5 ? 0.9 : d < 2.6 ? 0.42 : 0.14;
+        const b = S.bayer(x, y) + 0.5 / 16;
         if (b > dens) continue;
         const o = (y * 11 + x) * 4;
-        const k = d < 2 ? 236 : d < 3.4 ? 218 : 180;
-        const g = d < 2 ? 228 : d < 3.4 ? 206 : 166;
-        hd.data[o] = k;
-        hd.data[o + 1] = g;
-        hd.data[o + 2] = d < 3.4 ? 126 : 102;
-        hd.data[o + 3] = 255;
+        hd.data[o] = d < 1.5 ? 238 : d < 2.6 ? 206 : 162;
+        hd.data[o + 1] = d < 1.5 ? 224 : d < 2.6 ? 178 : 132;
+        hd.data[o + 2] = d < 2.6 ? 116 : 84;
+        hd.data[o + 3] = d < 1.5 ? 210 : d < 2.6 ? 140 : 70;
       }
     }
     hc.putImageData(hd, 0, 0);
@@ -252,8 +251,10 @@
     // caracol: en la hoja de la ribera izquierda
     while (!geo.onLand(snail.x, snail.y, 3) && snail.y < H - 8) snail.y += 2;
 
-    // velos tramados (niebla y respiración) y jirones de niebla
-    function makeVeil(r, g, b, thr) {
+    // velos tramados (niebla y respiración) y jirones de niebla.
+    // El alfa se atenúa en las zonas en sombra (lightAt bajo) para que la
+    // trama no siembre puntos estáticos sobre troncos y masas oscuras.
+    function makeVeil(r, g, b, thr, lo, hi, base) {
       const c = document.createElement('canvas');
       c.width = W;
       c.height = H;
@@ -263,19 +264,21 @@
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           if (bay(x, y) >= thr) continue;
+          const L = geo.lightAt ? geo.lightAt(x, y) : 0.5;
+          const lm = base + (1 - base) * smooth(clamp01((L - lo) / (hi - lo)));
           const o = (y * W + x) * 4;
           dd[o] = r;
           dd[o + 1] = g;
           dd[o + 2] = b;
-          dd[o + 3] = 255;
+          dd[o + 3] = Math.round(255 * lm);
         }
       }
       cc.putImageData(im, 0, 0);
       return c;
     }
-    fogVeil = makeVeil(208, 224, 218, 0.48);
-    breathLight = makeVeil(236, 246, 214, 0.19);
-    breathDark = makeVeil(8, 22, 26, 0.19);
+    fogVeil = makeVeil(208, 224, 218, 0.48, 0.06, 0.38, 0.18);
+    breathLight = makeVeil(236, 246, 214, 0.19, 0.1, 0.52, 0.1);
+    breathDark = makeVeil(8, 22, 26, 0.19, 0.1, 0.52, 0.12);
     const wr = rng(0xf06);
     wisps = [];
     for (let i = 0; i < 12; i++) {
@@ -1369,20 +1372,20 @@
         const x = Math.round(f.x);
         const y = Math.round(f.y);
         const pulse = clamp01(0.55 + 0.45 * Math.sin(f.ph * 1.6 + i * 1.9) + react * 0.2);
-        ctx.globalAlpha = ffA * (0.2 + 0.4 * pulse);
-        const hs = dance > 0.1 || react > 0.62 ? 2 : 1;
-        ctx.drawImage(halo, x - 5, y - 5, 11 * hs, 11 * hs);
+        ctx.globalAlpha = clamp01(ffA * (0.24 + 0.46 * pulse + dance * 0.08));
+        ctx.drawImage(halo, x - 5, y - 5);
         ctx.globalAlpha = ffA;
+        // cuerpo: ala oscura; la luz es una cruz 3×3 de centro cálido y
+        // puntas ámbar apagadas que palpitan con la danza
         ctx.fillStyle = tone('#4a5c34', state, snap);
+        ctx.fillRect(x - 1, y + 1, 1, 1);
+        ctx.fillStyle = pulse > 0.72 ? '#d9b96c' : '#b89650';
         ctx.fillRect(x - 1, y, 1, 1);
-        ctx.fillStyle = '#f0ecc2';
+        ctx.fillRect(x + 1, y, 1, 1);
+        ctx.fillRect(x, y - 1, 1, 1);
+        ctx.fillRect(x, y + 1, 1, 1);
+        ctx.fillStyle = pulse > 0.72 ? '#f7f0bd' : '#efe6ae';
         ctx.fillRect(x, y, 1, 1);
-        if (pulse > 0.72) {
-          ctx.fillStyle = '#f2e6b0';
-          ctx.fillRect(x, y, 1, 1);
-          ctx.fillStyle = '#e6d18e';
-          ctx.fillRect(x - 1, y, 1, 1);
-        }
       }
       ctx.globalAlpha = 1;
     }
@@ -1427,13 +1430,30 @@
       const y = Math.round(p.y);
       if (p.kind !== 3 && bay(x & 255, y & 255) < u * 0.85) continue;
       if (p.kind === 3) {
-        ctx.globalAlpha = (1 - u) * 0.55;
+        ctx.globalAlpha = (1 - u) * 0.42;
         ctx.drawImage(halo, x - 5, y - 5);
         ctx.globalAlpha = 1;
-        ctx.fillStyle = '#f0eac0';
+        // chispa en cruz 3×3: centro cálido, puntas ámbar que se apagan
+        if (u < 0.6) {
+          ctx.fillStyle = '#c9a55e';
+          ctx.fillRect(x - 1, y, 1, 1);
+          ctx.fillRect(x + 1, y, 1, 1);
+          ctx.fillRect(x, y - 1, 1, 1);
+          ctx.fillRect(x, y + 1, 1, 1);
+        }
+        ctx.fillStyle = '#f6f0c0';
         ctx.fillRect(x, y, 1, 1);
       } else if (p.kind === 2) {
-        ctx.fillStyle = tone(u > 0.5 ? '#d6ca9c' : '#e6dcc0', state, snap);
+        // destello de estrella: cruz 3×3 con puntas oscuras al nacer, luego
+        // se recoge en una mota cálida
+        if (u < 0.45) {
+          ctx.fillStyle = tone('#a89a70', state, snap);
+          ctx.fillRect(x - 1, y, 1, 1);
+          ctx.fillRect(x + 1, y, 1, 1);
+          ctx.fillRect(x, y - 1, 1, 1);
+          ctx.fillRect(x, y + 1, 1, 1);
+        }
+        ctx.fillStyle = tone(u > 0.5 ? '#d6ca9c' : '#efe6bc', state, snap);
         ctx.fillRect(x, y, 1, 1);
       } else {
         ctx.fillStyle = tone(p.kind === 1 ? '#ddd0ae' : '#ddd6c2', state, snap);

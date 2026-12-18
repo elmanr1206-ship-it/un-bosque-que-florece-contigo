@@ -13,7 +13,7 @@
   const N = W * H;
   const SKY_H = 74; // alto del degradado de cielo (cenit → horizonte)
   const MASK_YMAX = 124; // el claro puede bajar hasta la bruma
-  const CLIP_T = 110; // umbral de peso (0..255) para dibujar astro/estrellas/nubes
+  const CLIP_T = 110; // umbral de peso (0..255) para dibujar estrellas/nubes/arcoíris
 
   /* ---------- básicos ---------- */
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -226,8 +226,8 @@
       p1 = p0;
       f = 0;
     }
-    const dh = p0[0] + (p1[0] - p0[0]) * f;
-    const sm = p0[1] + (p1[1] - p0[1]) * f;
+    let dh = p0[0] + (p1[0] - p0[0]) * f;
+    let sm = p0[1] + (p1[1] - p0[1]) * f;
     const lm = p0[2] + (p1[2] - p0[2]) * f;
     const Lb = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
     // no quemar los claros: el impulso de luz actúa sobre los medios tonos y
@@ -235,6 +235,20 @@
     const hiSafe = 1 - 0.9 * smoothstep(0.42, 0.88, Lb);
     const lmEff = lm > 1 ? 1 + (lm - 1) * hiSafe : lm;
     toHsl(r, g, b);
+    /* r9 · follaje bajo luz cálida: un verde no debe virar a cian eléctrico
+       cuando la clave empuja el tono hacia el frío; se lleva a oliva templado.
+       Y de noche los azules medios no se saturan de más (Purkinje). */
+    if (dh < -40 && _h > 55 && _h < 175 && _s > 0.08) {
+      const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+      if (chroma > 0.11 && _l < 0.86) {
+        dh = 32;
+        sm = Math.min(sm, 0.94);
+      }
+    }
+    const nt = P.night != null ? P.night : 0;
+    if (nt > 0.2 && _h > 182 && _h < 262 && _s > 0.12) {
+      dh *= 1 - 0.86 * nt;
+    }
     fromHsl(_h + dh, clamp01(_s * sm * 0.92), clamp01(_l * lmEff));
     let rr = _r;
     let rg = _g;
@@ -252,6 +266,16 @@
         rb += (tr[2] * gain - rb) * k;
       }
     }
+    /* r10 · día nostálgico: mate de película vieja (color lavado, negros
+       levantados y luces sin estallido). Sólo con luz diurna plena. */
+    const sf = P.soft || 0;
+    if (sf > 0.001) {
+      const Lm = rr * 0.299 + rg * 0.587 + rb * 0.114;
+      const ds = 1 - 0.12 * sf;
+      rr = (Lm + (rr - Lm) * ds) * (1 - 0.055 * sf) + 7 * sf;
+      rg = (Lm + (rg - Lm) * ds) * (1 - 0.055 * sf) + 7 * sf;
+      rb = (Lm + (rb - Lm) * ds) * (1 - 0.055 * sf) + 7 * sf;
+    }
     gr = rr;
     gg = rg;
     gb = rb;
@@ -264,9 +288,9 @@
     [4.4, ['#101a3a', '#2a2a58', '#5a4a74'], [32, 0.9, 0.66], [20, 0.86, 0.64], [-200, 0.56, 0.66], '#9aa8d0', 0.8],
     [5.8, ['#2a3762', '#8a6480', '#f2a484'], [16, 0.92, 0.84], [8, 0.96, 0.86], [-22, 1.0, 0.95], '#ffc8b0', 0.85],
     [6.9, ['#5a76a8', '#d09a9a', '#ffd0a0'], [6, 0.96, 0.96], [2, 1.0, 0.98], [-8, 0.98, 1.04], '#ffdcc0', 0.82],
-    [8.6, ['#6fa2c4', '#bcd6cc', '#f4ecc8'], [-2, 1.0, 1.06], [-2, 1.0, 1.08], [0, 0.96, 1.08], '#fff0cc', 0.7],
-    [12.0, ['#86c2dc', '#d4ead8', '#fff6d4'], [-4, 1.04, 1.12], [-4, 1.0, 1.14], [-5, 0.9, 1.08], '#fff4cc', 0.55],
-    [15.5, ['#9cc8d4', '#e6e4b8', '#ffefc0'], [-2, 1.02, 1.08], [-2, 1.0, 1.1], [-2, 0.96, 1.08], '#ffe8b0', 0.62],
+    [8.6, ['#7799b4', '#b3c6bc', '#e2d8ba'], [0, 0.94, 0.97], [0, 0.92, 0.97], [3, 0.9, 0.97], '#f0dfc0', 0.42],
+    [12.0, ['#88aec4', '#c1d0c2', '#eadabc'], [-2, 0.96, 0.98], [-2, 0.93, 0.98], [-1, 0.9, 0.96], '#f2e2c2', 0.34],
+    [15.5, ['#93b1bb', '#d2cdae', '#ecd7b2'], [0, 0.94, 0.96], [0, 0.92, 0.96], [1, 0.9, 0.95], '#efd8ae', 0.38],
     [17.5, ['#6a6a98', '#d89078', '#ffbe78'], [6, 0.98, 0.96], [2, 1.02, 0.96], [-10, 1.04, 1.04], '#ffc888', 0.78],
     [18.6, ['#3c3f72', '#c86a58', '#ffb060'], [10, 0.95, 0.86], [4, 0.97, 0.84], [-12, 1.04, 1.0], '#ffb877', 0.8],
     [19.6, ['#1c2450', '#5a4268', '#b06a60'], [24, 0.9, 0.72], [12, 0.88, 0.7], [-24, 0.78, 0.8], '#b896a8', 0.72],
@@ -334,16 +358,39 @@
     if (E.tintAmt > 0) tint = mixHex(tint, E.tint, E.tintAmt);
     if (C.tintAmt > 0) tint = mixHex(tint, C.tint, C.tintAmt);
     const lightStr = clamp(K.lightStr + E.light + C.light, 0, 1);
-    return { cool, neutral, warm, sky, tint, lightStr, tintRgb: hexToRgb(tint) };
+    const hh = ((hour % 24) + 24) % 24;
+    const soft = smoothstep(7.2, 9.0, hh) * (1 - smoothstep(15.6, 17.2, hh));
+    return { cool, neutral, warm, sky, tint, lightStr, tintRgb: hexToRgb(tint), night: nightAt(hour), soft };
   }
 
-  /* ---------- estado ---------- */
+    /* ---------- estado ---------- */
   let baseR = null;
   let baseG = null;
   let baseB = null;
   let skyMask = null; // región del claro (flood-fill)
   let skyW = null; // peso 0..255 del cielo sobre la pintura base
-  let skyClip = null; // máscara dura (0/1) para astro/estrellas/nubes
+  let skyClip = null; // máscara dura (0/1) para estrellas/nubes/arcoíris
+  /* r10 · cielo del claro: nueve tonos calibrados de cenit a horizonte
+     (sin sol ni halo visibles; la luz vive sólo en la rampa). Todo se tramará
+     con Bayer. */
+  const SKY_BANDS = ['#7fa6c2', '#96b8c9', '#aec6c6', '#c2d0c0', '#d2d4b8', '#dfd3ac', '#e7d2a6', '#ead5ab', '#ecdcb9'];
+  /* r10 · nubes: rampas de cinco tonos (panza → cresta) para despejado,
+     lluvia y niebla; de noche la nube toma su propia luz fría con cresta
+     malva, sin pasar por el tinte del bosque. */
+  const CLOUD_RAMPS = {
+    clear: {
+      day: ['#93a69a', '#b0bfae', '#cccdb8', '#dfdbc2', '#ece4cc'],
+      night: [[77, 85, 120], [95, 104, 138], [117, 127, 160], [144, 150, 176], [178, 168, 186]],
+    },
+    rain: {
+      day: ['#76858f', '#8d9ba7', '#a6b3bd', '#c0cad0', '#dbe1e1'],
+      night: [[52, 59, 84], [68, 76, 101], [88, 97, 120], [111, 118, 140], [140, 144, 160]],
+    },
+    fog: {
+      day: ['#b4c0c0', '#c9d2cf', '#dde2dc', '#ebece6', '#f5f5ec'],
+      night: [[58, 65, 86], [72, 80, 104], [91, 99, 121], [113, 120, 139], [138, 143, 157]],
+    },
+  };
   let stars = [];
   let clouds = [];
   let ready = false;
@@ -473,111 +520,68 @@
         if (wv >= CLIP_T) skyClip[i] = 1;
       }
     }
-    /* El sol está pintado en la escena base (un disco compacto en el claro).
-       Se borra una sola vez sobre la copia de trabajo: cada fila del disco se
-       sustituye por la luz media de esa misma fila fuera del núcleo, con borde
-       suave y grano. Así desaparece el astro sin tocar los haces, la bruma ni
-       la textura del dosel. */
-    const SUNX = 293;
-    const SUNY = 8;
-    const SRX = 38;
-    const SRY = 30;
-    for (let y = 0; y < 40; y++) {
-      let mr = 0;
-      let mg = 0;
-      let mb = 0;
-      let mn = 0;
-      for (let x = 236; x <= 344; x++) {
-        const i = y * W + x;
-        if (!skyMask[i] || Math.abs(x - SUNX) < 30) continue;
-        mr += baseR[i];
-        mg += baseG[i];
-        mb += baseB[i];
-        mn++;
-      }
-      if (!mn) continue;
-      mr /= mn;
-      mg /= mn;
-      mb /= mn;
-      for (let x = 236; x <= 344; x++) {
-        const i = y * W + x;
-        if (!skyMask[i]) continue;
-        const dx = (x - SUNX) / SRX;
-        const dy = (y - SUNY) / SRY;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (d >= 1) continue;
-        const w = smoothstep(1, 0.26, d);
-        const grain = ((x * 37 + y * 61) % 5) - 2;
-        baseR[i] = Math.round(lerp(baseR[i], mr + grain, w));
-        baseG[i] = Math.round(lerp(baseG[i], mg + grain, w));
-        baseB[i] = Math.round(lerp(baseB[i], mb + grain, w));
-      }
-    }
-
-    /* Rodilla de altas luces en el claro: el blanco reventado del fondo se
-       comprime hacia un oro pálido. El sol deja de leerse como disco y los
-       haces conservan su dibujo porque sólo se toca lo que ya estaba al límite. */
-    const SKY_KNEE = 0.72;
-    for (let y = 0; y < MASK_YMAX; y++) {
-      const vfade = 1 - smoothstep(54, 100, y);
-      if (vfade <= 0) continue;
-      for (let x = X0; x <= X1; x++) {
+    /* Cielo del claro (r10): se repinta la abertura con la rampa dithered de
+       nueve tonos, sin disco ni halo solar: el sol no se ve, la luz queda
+       sólo en el degradado (azul arriba, crema en el horizonte). Las ramas y
+       la silueta del dosel permanecen porque sólo se pinta donde skyW > 0,
+       con peso suave en los bordes. */
+    const bands = SKY_BANDS.map(hexToRgb);
+    const nB = bands.length - 1;
+    for (let y = 0; y < 116; y++) {
+      const f = clamp01(y / 102) * nB;
+      const bi = Math.floor(f);
+      const frac = f - bi;
+      for (let x = X0; x <= X1 + 4 && x < W; x++) {
         const i = y * W + x;
         const sw = skyW[i];
         if (!sw) continue;
-        const L = lumAt(i);
-        if (L <= SKY_KNEE) continue;
-        const Lc = SKY_KNEE + (L - SKY_KNEE) * 0.42;
-        const k = Lc / L;
-        const w = (sw / 255) * vfade;
-        baseR[i] = Math.round(baseR[i] * (1 + (k - 1) * w));
-        baseG[i] = Math.round(baseG[i] * (1 + (k - 1) * w));
-        baseB[i] = Math.round(baseB[i] * (1 + (k - 1) * w));
+        let rr;
+        let rg;
+        let rb;
+        if (bi >= nB) {
+          rr = bands[nB][0];
+          rg = bands[nB][1];
+          rb = bands[nB][2];
+        } else {
+          const c = bay(x, y) < frac ? bands[bi + 1] : bands[bi];
+          rr = c[0];
+          rg = c[1];
+          rb = c[2];
+        }
+        const k = smoothstep(0, 0.92, sw / 255);
+        baseR[i] = Math.round(clampByte(baseR[i] * (1 - k) + rr * k));
+        baseG[i] = Math.round(clampByte(baseG[i] * (1 - k) + rg * k));
+        baseB[i] = Math.round(clampByte(baseB[i] * (1 - k) + rb * k));
       }
     }
 
-    /* Calma del mantillo: las motas claras de la pintura (flores mínimas,
-       puntas de hierba) se comprimen hacia su entorno. La pradera sigue viva
-       pero deja de parpadear como un cielo estrellado; el agua no se toca. */
-    if (built && built.onLand) {
+    /* Calma de la pintura (r9): las motas claras de 1×1 (líquenes sueltos,
+       puntas de hierba, destellos aislados en el mantillo) se comprimen
+       hacia su entorno sin borrar su dibujo. Se aplica a todo lo que no es
+       cielo (skyW < 60), agua incluida, con radio 3. En entornos oscuros
+       (troncos, penumbra, blurL < 0.3) la compresión es casi total porque
+       allí un punto pálido de 1×1 no es un detalle sino ruido; sobre
+       pradera, flores o agua se conserva el 42 % para no apagar el dibujo. */
+    {
       const R0 = 3;
-      const blurL = new Float32Array(N);
-      const tmp = new Float32Array(N);
-      for (let y = 0; y < H; y++) {
-        const row = y * W;
-        let sum = 0;
-        for (let k = -R0; k <= R0; k++) sum += lumAt(row + Math.max(0, Math.min(W - 1, k)));
-        for (let x = 0; x < W; x++) {
-          tmp[row + x] = sum / (R0 * 2 + 1);
-          const xo = Math.max(0, x - R0);
-          const xi = Math.min(W - 1, x + R0 + 1);
-          sum += lumAt(row + xi) - lumAt(row + xo);
-        }
+      const L0 = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        L0[i] = (baseR[i] * 0.299 + baseG[i] * 0.587 + baseB[i] * 0.114) / 255;
       }
-      for (let x = 0; x < W; x++) {
-        let sum = 0;
-        for (let k = -R0; k <= R0; k++) sum += tmp[Math.max(0, Math.min(H - 1, k)) * W + x];
-        for (let y = 0; y < H; y++) {
-          blurL[y * W + x] = sum / (R0 * 2 + 1);
-          const yo = Math.max(0, y - R0);
-          const yi = Math.min(H - 1, y + R0 + 1);
-          sum += tmp[yi * W + x] - tmp[yo * W + x];
-        }
-      }
-      for (let y = 116; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          if (!built.onLand(x, y, 1)) continue;
-          const i = y * W + x;
-          const L = lumAt(i);
-          const d = L - blurL[i];
-          if (d <= 0.05) continue;
-          const w = smoothstep(0.05, 0.22, d);
-          const target = blurL[i] + d * 0.48;
-          const k = 1 + (target / L - 1) * w;
-          baseR[i] = Math.round(baseR[i] * k);
-          baseG[i] = Math.round(baseG[i] * k);
-          baseB[i] = Math.round(baseB[i] * k);
-        }
+      const blurL = blurField(L0, R0);
+      for (let i = 0; i < N; i++) {
+        if (skyW[i] >= 60) continue;
+        const L = L0[i];
+        const d = L - blurL[i];
+        if (d <= 0.045) continue;
+        const w = smoothstep(0.045, 0.16, d);
+        if (w <= 0.001) continue;
+        const darkK = 1 - smoothstep(0.1, 0.3, blurL[i]);
+        const target = blurL[i] + d * (0.42 - 0.34 * darkK);
+        const k = 1 + (target / Math.max(L, 1e-4) - 1) * w;
+        baseR[i] = Math.round(clampByte(baseR[i] * k));
+        baseG[i] = Math.round(clampByte(baseG[i] * k));
+        baseB[i] = Math.round(clampByte(baseB[i] * k));
       }
     }
 
@@ -598,19 +602,70 @@
         big: rnd() > 0.8,
       });
     }
-    // nubes: bolsas de algodón tramadas que cruzan el claro
+    /* nubes r10: cúmulos de varios lóbulos (corona, hombros y base plana)
+       que cruzan el claro despacio. `x` es la posición deseada en t = 4.2
+       (el cuadro fijo); la fase se calcula para que la deriva los tome desde
+       ahí. El ciclo mide 300 px entre x = 110 y 410: al cruzar los bordes la
+       nube queda siempre fuera del claro (x 244..316), así el salto no se ve.
+       Primero los bancos lejanos (sólo salen con lluvia), la banda baja, los
+       cúmulos de reserva y el grupo protagonista de cuatro. */
     const cr = rng(0xc10d5);
-    clouds = [];
-    for (let i = 0; i < 9; i++) {
-      clouds.push({
-        x: cr() * 140,
-        y: 4 + Math.round(cr() * 50),
-        w: 24 + Math.round(cr() * 34),
-        h: 5 + Math.round(cr() * 8),
-        sp: 0.55 + cr() * 0.7,
-        ph: cr() * Math.PI * 2,
-      });
-    }
+    const SPAN = 300;
+    const LEFT = 110;
+    const T0 = 4.2;
+    const makeCloud = (x, y, w, h, crown, baseRow, opts) => {
+      const lobes = [];
+      const nb = baseRow || Math.max(3, Math.round(w / (h * 0.95)));
+      for (let i = 0; i < nb; i++) {
+        const u = nb === 1 ? 0 : i / (nb - 1) - 0.5;
+        const lr = h * (0.34 + cr() * 0.05);
+        const lx = u * w * 0.58;
+        const ly = h * (0.05 + Math.abs(u) * 0.1) + (cr() - 0.5) * h * 0.04;
+        lobes.push([lx, ly, lr]);
+      }
+      for (let i = 0; i < crown; i++) {
+        const u = crown === 1 ? 0 : i / (crown - 1) - 0.5;
+        const peak = Math.max(0, 1 - Math.abs(u) * 1.05);
+        const lr = h * (0.31 + cr() * 0.07) * (0.83 + 0.32 * peak);
+        const lx = u * w * 0.52 + (cr() - 0.5) * w * 0.07;
+        const ly = -h * (0.05 + 0.3 * peak) + (cr() - 0.5) * h * 0.05;
+        lobes.push([lx, ly, lr]);
+      }
+      let xMax = 0;
+      let yTop = 0;
+      for (let i = 0; i < lobes.length; i++) {
+        const L = lobes[i];
+        xMax = Math.max(xMax, Math.abs(L[0]) + L[2]);
+        yTop = Math.min(yTop, L[1] - L[2]);
+      }
+      const baseY = h * 0.33;
+      const sp = (opts && opts.sp) || 1.8;
+      const p0 = ((((x - LEFT) / SPAN - (T0 * sp) / SPAN) % 1) + 1) % 1;
+      return Object.assign(
+        {
+          y,
+          lobes,
+          rx: Math.ceil(xMax + 2),
+          ry: Math.ceil(Math.max(baseY, -yTop) + 2),
+          yTop,
+          baseY,
+          sp,
+          p0,
+          ph: cr() * Math.PI * 2,
+        },
+        opts || {}
+      );
+    };
+    clouds = [
+      makeCloud(286, 26, 94, 42, 3, 5, { bank: true, a: 0.96, sp: 2.3, dim: 0.06 }),
+      makeCloud(298, 53, 80, 25, 2, 4, { bank: true, a: 0.9, sp: 3.0, dim: 0.1 }),
+      makeCloud(286, 72, 98, 16, 0, 8, { a: 0.58, sp: 1.6, dim: 0.14 }),
+      makeCloud(360, 24, 40, 22, 3, 3, { a: 0.88, sp: 1.9, dim: 0.16 }),
+      makeCloud(266, 14, 48, 14, 0, 5, { a: 0.95, sp: 1.8, dim: 0.04 }),
+      makeCloud(178, 34, 44, 26, 3, 4, { a: 0.93, sp: 1.85, dim: 0.08 }),
+      makeCloud(294, 42, 64, 36, 3, 4, { a: 1, sp: 1.8, dim: 0 }),
+      makeCloud(262, 54, 34, 16, 2, 4, { a: 0.88, sp: 1.75, dim: 0.22 }),
+    ];
     ready = true;
   }
 
@@ -652,20 +707,76 @@
     const day = 1 - night;
     const storm = weather === 'aguacero' ? 1 : weather === 'llovizna' ? 0.4 : 0;
     const fogAmt = weather === 'niebla' ? 1 : 0;
-    const coreC = hexToRgb(mixHex(mixHex(P.tint, P.sky[2], 0.16), '#fffdf4', 0.44));
-    const hazeC = hexToRgb(mixHex(mixHex(P.sky[2], P.tint, 0.34), '#ffffff', 0.28));
-    const bloomC = hexToRgb(mixHex(P.tint, '#ffffff', 0.5));
-    const poolC = hexToRgb(mixHex(P.tint, '#fff1bd', 0.42));
-    const sheenC = hexToRgb(mixHex(mixHex(P.sky[2], P.tint, 0.34), '#ffffff', 0.44));
+    const coreC = hexToRgb(mixHex(mixHex(P.tint, P.sky[1], 0.34), '#f3e6cc', 0.34));
+    const hazeC = hexToRgb(mixHex(mixHex(P.sky[1], P.tint, 0.34), '#e9e4d6', 0.22));
+    const bloomC = hexToRgb(mixHex(P.tint, '#f3e4c8', 0.46));
+    const poolC = hexToRgb(mixHex(P.tint, '#eed9a8', 0.42));
     const shaftC = hexToRgb(
-      mixHex(mixHex(P.tint, P.sky[2], 0.12 + 0.3 * night), night > 0.5 ? '#e8f0ff' : '#fff6dc', 0.52)
+      mixHex(mixHex(P.tint, P.sky[2], 0.12 + 0.3 * night), night > 0.5 ? '#e8f0ff' : '#f2e4c4', 0.52)
     );
+    /* r9 · agua: tres tonos de reflejo derivados del cielo del momento
+       (sombra azul grisácea, turquesa de transición, celeste de cresta) y
+       un tono crema cálido que sólo se posa donde el haz toca el cauce. */
+    const wLowC = hexToRgb(mixHex(P.sky[0], '#16323f', 0.55 + 0.12 * night));
+    const wMidC = hexToRgb(mixHex(P.sky[0], '#5aa39c', 0.5));
+    const wHiC = hexToRgb(mixHex(P.sky[0], '#cfe2d8', 0.62));
+    const cremaC = hexToRgb(mixHex(mixHex(P.sky[2], P.tint, 0.5), '#e5d2a0', 0.45));
+
+    /* r9 · perspectiva atmosférica del bosque izquierdo en tres planos:
+       lejanía (masas medias hacia el claro) lavada hacia la bruma fría;
+       plano medio con un velo leve; primer plano oscuro más profundo y
+       saturado. Agua, cielo y pradera abierta quedan fuera. */
+    if (skyW && fWater) {
+      const hazeA = hexToRgb(mixHex(P.sky[1], '#cfe2e0', 0.34 + 0.12 * day));
+      const [har, hag, hab] = hazeA;
+      for (let y = 20; y < H; y++) {
+        const ry = smoothstep(20, 58, y) * (1 - smoothstep(128, 176, y));
+        const nearRow = smoothstep(26, 70, y);
+        const row = y * W;
+        for (let x = 0; x < 238; x++) {
+          const i = row + x;
+          if (fWater[i] > 0.08 || skyW[i] > 40) continue;
+          const o = i * 4;
+          const r0 = d[o];
+          const g0 = d[o + 1];
+          const b0 = d[o + 2];
+          const L = (r0 * 0.299 + g0 * 0.587 + b0 * 0.114) / 255;
+          const band = ry * (1 - smoothstep(190, 238, x));
+          if (band > 0.01) {
+            const far = smoothstep(0.22, 0.36, L) * (1 - smoothstep(0.6, 0.82, L));
+            const farW = far * band * (0.3 + 0.1 * day);
+            if (farW > 0.004) {
+              d[o] = clampByte(r0 + (har - r0) * farW);
+              d[o + 1] = clampByte(g0 + (hag - g0) * farW);
+              d[o + 2] = clampByte(b0 + (hab - b0) * farW);
+              continue;
+            }
+            const mid = smoothstep(0.11, 0.19, L) * (1 - smoothstep(0.24, 0.34, L));
+            const midW = mid * band * 0.12;
+            if (midW > 0.004) {
+              d[o] = clampByte(r0 + (har - r0) * midW);
+              d[o + 1] = clampByte(g0 + (hag - g0) * midW);
+              d[o + 2] = clampByte(b0 + (hab - b0) * midW);
+              continue;
+            }
+          }
+          const near = (1 - smoothstep(0.06, 0.17, L)) * nearRow;
+          if (near > 0.01) {
+            const l255 = L * 255;
+            const k = 1 - 0.11 * near;
+            d[o] = clampByte((l255 + (r0 - l255) * 1.08) * k);
+            d[o + 1] = clampByte((l255 + (g0 - l255) * 1.08) * k);
+            d[o + 2] = clampByte((l255 + (b0 - l255) * 1.08) * k);
+          }
+        }
+      }
+    }
 
     /* 0) dispersión en el aire a lo largo de los haces: la luz volumétrica
        sigue las vetas pintadas y se posa sobre troncos, bruma y follaje. */
     if (shafts && shafts.length) {
       const [sr0, sg0, sb0] = shaftC;
-      const shK = (0.03 + 0.085 * day) * (1 - 0.5 * storm) * (1 - 0.22 * fogAmt);
+      const shK = (0.03 + 0.052 * day) * (1 - 0.5 * storm) * (1 - 0.22 * fogAmt);
       for (const b of shafts) {
         for (let y = Math.max(0, b.y0); y <= b.yEnd && y < H; y++) {
           const k = (y - b.y0) / (b.yEnd - b.y0);
@@ -689,7 +800,9 @@
             if (au1 < 1) p += Math.pow(1 - au1 * au1, 1.4) * life * 0.34;
             if (p < 0.03) continue;
             const i = y * W + x;
-            const q = ditherStep(clamp01(p * shK), x, y, 16);
+            // el agua recibe su luz por franjas (overlay 4): aquí sólo un resto
+            const wAt = fWater && fWater[i] > 0.22 ? 0.35 : 1;
+            const q = ditherStep(clamp01(p * shK * wAt), x, y, 16);
             if (q <= 0) continue;
             const o = i * 4;
             d[o] = clampByte(d[o] + (sr0 - d[o]) * q);
@@ -702,7 +815,7 @@
 
     /* 1) resplandor difuso tras el claro: ancho, rasgado por vetas de follaje
        y sin forma de disco; devuelve al claro la profundidad que tenía la
-       pintura antes de borrar el astro. */
+       pintura antes de tapar el sol. */
     if (skyW) {
       const [cr, cg, cb] = coreC;
       const [hr, hg, hb] = hazeC;
@@ -720,7 +833,7 @@
           if (rad > 0.012) {
             const vein = 0.52 + 0.72 * fbm2(x * 0.115 + 1.7, y * 0.045 + 3.3, 2);
             const fan = 0.72 + 0.28 * Math.sin((x - 287) * 0.19 + y * 0.05 + 1.2);
-            const core = rad * vein * fan * vfade * s * (0.27 + 0.12 * day);
+            const core = rad * vein * fan * vfade * s * (0.09 + 0.055 * day);
             const wCore = ditherStep(core, x, y, 22);
             if (wCore > 0) {
               d[o] = clampByte(d[o] + (cr - d[o]) * wCore);
@@ -730,7 +843,7 @@
           }
           const hz = smoothstep(26, 80, y) * (1 - smoothstep(92, 112, y));
           if (hz > 0.012) {
-            const wHz = ditherStep(hz * s * vfade * (0.11 + 0.05 * (1 - day)), x, y, 16);
+            const wHz = ditherStep(hz * s * vfade * (0.04 + 0.025 * (1 - day)), x, y, 16);
             if (wHz > 0) {
               d[o] = clampByte(d[o] + (hr - d[o]) * wHz);
               d[o + 1] = clampByte(d[o + 1] + (hg - d[o + 1]) * wHz);
@@ -748,20 +861,23 @@
       for (let i = 0; i < N; i++) {
         const o = i * 4;
         const L = (d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114) / 255;
-        const e = L - 0.6;
-        if (e > 0) hl[i] = e * e;
+        const e = L - 0.66;
+        // el cielo ya tiene su propio resplandor tramado: no se duplica aquí
+        if (e > 0 && !(skyW && skyW[i] > 50)) hl[i] = e * e;
       }
       const b5 = blurField(hl, 5);
       const b13 = blurField(hl, 13);
       const b27 = blurField(hl, 27);
       const [br, bgc, bb] = bloomC;
-      const gain = (0.46 + 0.16 * day) * (1 - 0.3 * storm);
+      const gain = (0.24 + 0.10 * day) * (1 - 0.3 * storm);
       for (let y = 0; y < H; y++) {
         for (let x = 0; x < W; x++) {
           const i = y * W + x;
-          const bl = (b5[i] * 0.42 + b13[i] * 0.37 + b27[i] * 0.21) * 3.1;
+          const bl = (b5[i] * 0.42 + b13[i] * 0.37 + b27[i] * 0.21) * 2.7;
           if (bl < 0.012) continue;
-          const wB = ditherStep(clamp01(bl) * gain, x, y, 20);
+          // el agua ya lleva su reflejo por franjas: menos halación tramada
+          const wAt = fWater && fWater[i] > 0.22 ? 0.3 : 1;
+          const wB = ditherStep(clamp01(bl) * gain * wAt, x, y, 20);
           if (wB <= 0) continue;
           const o = i * 4;
           d[o] = clampByte(d[o] + (br - d[o]) * wB);
@@ -781,8 +897,9 @@
           const i = row + x;
           const p = fPool[i];
           if (p < 0.05) continue;
-          const wet = fWater[i];
-          const wP = p * (1 - 0.3 * wet) * (0.26 * day * sunK + 0.03);
+          // el agua ya no recibe crema aquí: su reflejo va por franjas (r9)
+          if (fWater[i] > 0.22) continue;
+          const wP = p * (0.17 * day * sunK + 0.03);
           const w = ditherStep(clamp01(wP), x, y, 16);
           if (w <= 0) continue;
           const o = i * 4;
@@ -793,31 +910,74 @@
       }
     }
 
-    /* 4) reflejo del claro y del cielo sobre el agua quieta: brillo rasante y
-       una columna de luz que sigue el cauce */
+    /* 4) reflejo del cielo sobre el agua (r9): el cauce ya trae sus franjas
+       horizontales pintadas; aquí se tiñe el agua por bandas anchas y se
+       posan cintas de reflejo alargadas en x (sin trama por píxel), con
+       tres tonos (sombra, turquesa, celeste) y crema sólo bajo el haz. */
     if (fWater && wCX && wHW) {
-      const [sr, sg, sb] = sheenC;
-      for (let y = 110; y < H; y++) {
+      const [lr, lg, lb] = wLowC;
+      const [mr, mg, mb] = wMidC;
+      const [hr, hg, hb] = wHiC;
+      const [cr, cg, cb] = cremaC;
+      for (let y = 108; y < H; y++) {
         const row = y * W;
-        const cxw = wCX[y] + 5;
-        const hwW = wHW[y] * 0.55 + 5;
-        const colY = smoothstep(114, 128, y) * (1 - smoothstep(168, 194, y));
-        const fres = 0.45 + 0.55 * (1 - smoothstep(114, 186, y));
+        const cxw = wCX[y];
+        const hwW = wHW[y];
+        if (!(hwW > 1)) continue;
+        const colY = smoothstep(112, 126, y) * (1 - smoothstep(176, 200, y));
+        if (colY <= 0.002) continue;
+        const fres = 0.55 + 0.45 * (1 - smoothstep(116, 188, y));
+        const dayK = 0.32 + 0.68 * day;
+        const stepY = y * 0.88;
         for (let x = 0; x < W; x++) {
           const i = row + x;
           const wtr = fWater[i];
-          if (wtr < 0.05) continue;
-          const rip = 0.6 + 0.4 * vnoise(x * 0.33 + 4.1, y * 0.9 + 1.7);
-          const dxw = (x - cxw) / hwW;
-          const col = Math.exp(-(dxw * dxw)) * colY;
-          const wSky = wtr * rip * (0.06 + 0.035 * day) * fres;
-          const wCol = wtr * col * rip * (0.22 * day * (1 - 0.45 * storm) + 0.12 * (1 - day));
-          const w = ditherStep(clamp01(wSky + wCol), x, y, 20);
-          if (w <= 0) continue;
+          if (wtr < 0.06) continue;
+          const u = (x - cxw) / Math.max(1, hwW);
+          const au = u < 0 ? -u : u;
+          if (au > 1.02) continue;
+          const col = 1 - 0.5 * au * au;
           const o = i * 4;
-          d[o] = clampByte(d[o] + (sr - d[o]) * w);
-          d[o + 1] = clampByte(d[o + 1] + (sg - d[o + 1]) * w);
-          d[o + 2] = clampByte(d[o + 2] + (sb - d[o + 2]) * w);
+          // 4a · tinte de fondo: el agua toma la temperatura del cielo
+          const shW = 0.2 * colY * fres * col * (0.7 + 0.3 * wtr);
+          d[o] = clampByte(d[o] + (lr - d[o]) * shW);
+          d[o + 1] = clampByte(d[o + 1] + (lg - d[o + 1]) * shW);
+          d[o + 2] = clampByte(d[o + 2] + (lb - d[o + 2]) * shW);
+          // oleaje: franjas horizontales de ~7 px que ondulan despacio en x
+          const ph = stepY + 1.5 * vnoise(x * 0.032 + 2.4, y * 0.09 + 1.7);
+          const crest = 0.5 + 0.5 * Math.sin(ph);
+          // tramos: ruido estirado en x (~10 px de largo, ~2 px de alto)
+          const seg = vnoise(x * 0.09 + 5.1, y * 0.44 + 3.3);
+          const amp = smoothstep(0.3, 0.58, vnoise(x * 0.05 + 8.2, y * 0.16 + 6.4));
+          // 4b · cinta turquesa en los senos altos de la ola
+          const r1 = smoothstep(0.56, 0.82, crest) * amp * colY * fres * col * dayK;
+          if (r1 > 0.004) {
+            const a = r1 * 0.34;
+            d[o] = clampByte(d[o] + (mr - d[o]) * a);
+            d[o + 1] = clampByte(d[o + 1] + (mg - d[o + 1]) * a);
+            d[o + 2] = clampByte(d[o + 2] + (mb - d[o + 2]) * a);
+          }
+          // 4c · celeste en las crestas, cortadas en tramos por seg
+          const r2 = smoothstep(0.82, 0.97, crest) * smoothstep(0.4, 0.68, seg) * colY * fres * col * dayK;
+          if (r2 > 0.004) {
+            const a = r2 * 0.26;
+            d[o] = clampByte(d[o] + (hr - d[o]) * a);
+            d[o + 1] = clampByte(d[o + 1] + (hg - d[o + 1]) * a);
+            d[o + 2] = clampByte(d[o + 2] + (hb - d[o + 2]) * a);
+          }
+          // 4d · crema cálida sólo donde el haz del sol alcanza el cauce
+          const beam = clamp01(fPool[i] * 1.45);
+          if (beam > 0.04) {
+            const crc = 0.5 + 0.5 * Math.sin(y * 1.06 + 0.38 + 1.6 * vnoise(x * 0.04 + 7.3, y * 0.12 + 4.1));
+            const brk = smoothstep(0.38, 0.62, vnoise(x * 0.1 + 1.8, y * 0.46 + 6.1));
+            const r3 = smoothstep(0.52, 0.84, crc) * brk * beam * colY * fres * col * (0.14 + 0.86 * day);
+            if (r3 > 0.004) {
+              const a = r3 * 0.28;
+              d[o] = clampByte(d[o] + (cr - d[o]) * a);
+              d[o + 1] = clampByte(d[o + 1] + (cg - d[o + 1]) * a);
+              d[o + 2] = clampByte(d[o + 2] + (cb - d[o + 2]) * a);
+            }
+          }
         }
       }
     }
@@ -867,6 +1027,8 @@
       tint,
       tintRgb: hexToRgb(tint),
       lightStr: lerp(A.lightStr, B.lightStr, q),
+      night: lerp(A.night || 0, B.night || 0, q),
+      soft: lerp(A.soft || 0, B.soft || 0, q),
     };
   }
   function blendStates(a, b, p) {
@@ -929,26 +1091,123 @@
   }
 
   /* ---------- atmósfera del claro ----------
-     El sol y la luna no se dibujan: el claro es la propia pintura base
-     graduada, con sus haces y su bruma. Aquí sólo queda la vida del cielo:
-     unas estrellas tenues de noche y el arcoíris de remanso con llovizna. */
+     La luz ya vive en la pintura base (rampa dithered del cielo, sin sol ni
+     halo). Encima, esta capa pone la vida del cielo: estrellas pares, nubes
+     de cúmulos con luz cenital y panza en sombra (crema de día, malva de
+     noche, gris con lluvia o niebla) y el arcoíris tenue de remanso con
+     llovizna. Todo se recorta con skyClip. */
   function drawSky(ctx, state, snap, t) {
     if (!state) return;
     const M = state.map || ((c) => c);
     const night = snap.night;
-    // estrellas: escasas, de un píxel, sin cruces ni halos
+    const rain = snap.rain || 0;
+    const fog = snap.fog || 0;
+    const clip = skyClip;
+    const inSky = (x, y) => {
+      if (x < 0 || x >= W || y < 0 || y >= H) return false;
+      return !clip || clip[y * W + x] === 1;
+    };
+
+    /* r9: de noche estrellas y nubes llevan luz propia. El mapa de paleta
+       (M) las oscurecía o viraba a lavanda por debajo del cielo; se mezcla
+       desde ese color mapeado para conservar el crepúsculo. */
+    const nk = smoothstep(0.55, 0.95, night);
+    const mixCss = (a, b, t) =>
+      'rgb(' +
+      Math.round(lerp(a[0], b[0], t)) + ',' +
+      Math.round(lerp(a[1], b[1], t)) + ',' +
+      Math.round(lerp(a[2], b[2], t)) + ')';
+    const skyNight = (hex, r, g, b) => mixCss(hexToRgb(M(hex)), [r, g, b], nk);
+
+    // estrellas: pares tenues, de un píxel, sin cruces ni halos
     if (night > 0.14) {
       const a0 = clamp01((night - 0.14) / 0.5);
+      const starDim = skyNight('#b8c6e6', 190, 202, 220);
+      const starBig = skyNight('#e6eeff', 245, 247, 252);
       for (let i = 0; i < stars.length; i++) {
         if (i % 2) continue;
         const s = stars[i];
         const tw = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
-        const a = a0 * (0.22 + 0.5 * tw);
+        const a = a0 * (0.22 + 0.5 * tw) * (1 - 0.55 * rain) * (1 - 0.5 * fog);
         if (bay(s.x, s.y) > a) continue;
-        ctx.fillStyle = M(s.big ? '#e6eeff' : '#b8c6e6');
+        if (!inSky(s.x, s.y)) continue;
+        ctx.fillStyle = s.big ? starBig : starDim;
         ctx.fillRect(s.x, s.y, 1, 1);
       }
     }
+
+    // nubes r10: cúmulos de cuerpo tramado en el borde, luz cenital y panza
+    // en sombra, en rampa de cinco tonos según clima y hora. Ya no hay sol ni
+    // luna visibles; ellas eran el astro y el disco que aquí se dibujaban.
+    if (clouds.length) {
+      const rainK = clamp01((rain - 0.12) / 0.4);
+      const fogK = clamp01((fog - 0.15) / 0.5);
+      const ramp = rainK > 0.5 ? CLOUD_RAMPS.rain : fogK > 0.4 ? CLOUD_RAMPS.fog : CLOUD_RAMPS.clear;
+      const cols = ramp.day.map((hex, i) => skyNight(hex, ramp.night[i][0], ramp.night[i][1], ramp.night[i][2]));
+      const nT = cols.length - 1;
+      const bankAmt = clamp01(rainK * 1.1 + fogK * 0.3);
+      const softW = 1 - 0.3 * fogK;
+      const CYCLE = 300;
+      const LEFT = 110;
+      for (let ci = 0; ci < clouds.length; ci++) {
+        const c = clouds[ci];
+        let a = c.a;
+        if (c.bank) {
+          a *= bankAmt;
+          if (a < 0.04) continue;
+        } else {
+          a *= softW;
+        }
+        const ph = (((c.p0 + (t * c.sp) / CYCLE) % 1) + 1) % 1;
+        const cx = LEFT + ph * CYCLE;
+        if (cx - c.rx > 316 || cx + c.rx < 244) continue; // fuera del claro
+        const cy = c.y + Math.round(Math.sin(t * 0.07 + c.ph) * 0.7);
+        const lobes = c.lobes;
+        const nL = lobes.length;
+        const yspan = Math.max(1, c.baseY - c.yTop);
+        ctx.globalAlpha = a;
+        for (let dy = -c.ry; dy <= c.baseY; dy++) {
+          const y = cy + dy;
+          if (y < 0 || y >= H) continue;
+          const flat = dy > c.baseY - 2 ? clamp01((c.baseY + 1.4 - dy) / 3.4) : 1;
+          for (let dx = -c.rx; dx <= c.rx; dx++) {
+            const x = Math.round(cx + dx);
+            if (!inSky(x, y)) continue;
+            let f = 0;
+            let gx = 0;
+            let gy = 0;
+            for (let k = 0; k < nL; k++) {
+              const L = lobes[k];
+              const ex = dx - L[0];
+              const ey = dy - L[1];
+              const r2 = L[2] * L[2];
+              const q2 = (ex * ex + ey * ey) / r2;
+              if (q2 >= 1) continue;
+              const kq = 1 - q2;
+              f += kq;
+              gx -= (2 * ex) / r2;
+              gy -= (2 * ey) / r2;
+            }
+            f *= flat;
+            if (f <= 0) continue;
+            const b = bay(x, y);
+            if (f + (b - 0.5) * 0.24 < 0.35) continue;
+            const gl = Math.sqrt(gx * gx + gy * gy) || 1;
+            const nx = -gx / gl;
+            const ny = -gy / gl;
+            const ndl = clamp01(0.5 + 0.5 * (-nx * 0.28 - ny * 0.96));
+            const topness = clamp01((dy - c.yTop) / yspan);
+            const lit = clamp01(0.52 * ndl + 0.48 * (1 - topness) - c.dim);
+            const idx = Math.max(0, Math.min(nT, Math.round(lit * nT + (b - 0.5))));
+            ctx.fillStyle = cols[idx];
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+
     // arcoíris tenue de remanso con lluvia fina
     if (snap.rainbow > 0.02) {
       const cx = 281;
@@ -960,7 +1219,7 @@
           const x = Math.round(cx + Math.cos(a) * rad);
           const y = Math.round(cy + Math.sin(a) * rad);
           if (x < 0 || x >= W || y < 0 || y >= H) continue;
-          if (!skyClip[y * W + x]) continue;
+          if (!inSky(x, y)) continue;
           if (bay(x, y) > snap.rainbow * 0.5) continue;
           ctx.fillStyle = cols[r];
           ctx.fillRect(x, y, 1, 1);

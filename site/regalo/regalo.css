@@ -139,6 +139,20 @@ canvas {
   border-radius: 3px;
 }
 
+/* Anuncio para lector de pantalla sin texto visible en la escena. */
+.isla__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Mota de luz que sustituye al cursor (por encima de la isla). */
 .mota {
   position: fixed;

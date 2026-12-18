@@ -7,16 +7,22 @@
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
   const W = 384;
+  const H = 216;
 
-  /* Panel y rejilla (px lógicos del bosque). */
-  const PX = 334;
-  const PY = 6;
-  const PW = 44;
-  const PH = 66;
-  const COLS = [338, 351, 364];
-  const ROWS = [10, 22, 34, 46, 58];
-  const HOT_X = 310;
-  const HOT_Y = 98;
+  /* Panel y rejilla (px lógicos del bosque). La posición se adapta al
+     rectángulo visible cuando el encuadre vertical recorta la escena. */
+  let PX = 332;
+  let PY = 6;
+  /* Panel 46×74: borde de 2 px + rejilla uniforme de celdas de 14×14 lógicas
+     (3 columnas × 5 filas; las dos primeras columnas usan 4 filas). Cada icono
+     de 10×10 queda centrado en su celda con 2 px de aire por lado. */
+  const PW = 46;
+  const PH = 74;
+  const CELL = 14;
+  let COLS = [336, 350, 364];
+  let ROWS = [10, 24, 38, 52, 66];
+  let HOT_X = 308;
+  let HOT_Y = 104;
   const IDLE_HIDE = 4.2;
 
   /* ---------- iconos 10×10: # principal, o secundario, . vacío ---------- */
@@ -180,7 +186,7 @@
   };
 
   /* Elementos de la brújula, en orden de dibujo (columnas). */
-  const ITEMS = [
+  let ITEMS = [
     { kind: 'hour', key: 'amanecer', col: 0, row: 0, value: 6.5 },
     { kind: 'hour', key: 'tarde', col: 0, row: 1, value: 14.5 },
     { kind: 'hour', key: 'atardecer', col: 0, row: 2, value: 18.5 },
@@ -195,12 +201,6 @@
     { kind: 'weather', key: 'niebla', col: 2, row: 3, value: 'niebla' },
     { kind: 'weather', key: 'rafaga', col: 2, row: 4, value: 'rafaga' },
   ];
-  for (const it of ITEMS) {
-    it.cx = COLS[it.col];
-    it.cy = ROWS[it.row];
-    it.icon = ICONS[it.key];
-  }
-
   function clamp01(v) {
     return v < 0 ? 0 : v > 1 ? 1 : v;
   }
@@ -214,6 +214,20 @@
   let lastY = -999;
   let hoverIdx = -1;
   let inRect = false;
+  let tapOpen = false;
+
+  function layout(view, portrait) {
+    const v = view || { x: 0, y: 0, w: W, h: H };
+    PX = Math.round(v.x + Math.max(6, v.w - PW - 6));
+    // En vertical la isla vive arriba al centro: la brújula se aparta siempre
+    // bajo ella para no quedar tapada en reposo ni expandida.
+    PY = Math.round(v.y + (portrait ? 44 : 6));
+    COLS = [PX + 4, PX + 18, PX + 32];
+    ROWS = [PY + 4, PY + 18, PY + 32, PY + 46, PY + 60];
+    HOT_X = PX - 24;
+    HOT_Y = PY + PH + 26;
+    ITEMS = ITEMS.map((it) => ({ ...it, cx: COLS[it.col], cy: ROWS[it.row], icon: ICONS[it.key] }));
+  }
 
   function init(opts) {
     const o = opts || {};
@@ -226,14 +240,25 @@
     lastY = -999;
     hoverIdx = -1;
     inRect = false;
+    tapOpen = false;
+    layout();
   }
 
+  /* Cada celda lógica de 14×14 es un objetivo táctil completo y sin solapes:
+     en 844×390 mide 25,3 px CSS; en 768×1024, 28 px; en 390×844, 54,7 px. */
   function itemAt(x, y) {
-    for (let i = 0; i < ITEMS.length; i++) {
-      const it = ITEMS[i];
-      if (x >= it.cx - 2 && x <= it.cx + 11 && y >= it.cy - 2 && y <= it.cy + 11) return i;
+    const lx = x - (PX + 2);
+    const ly = y - (PY + 2);
+    if (lx < 0 || ly < 0) return -1;
+    const col = Math.floor(lx / CELL);
+    const row = Math.floor(ly / CELL);
+    if (col > 2) return -1;
+    if (col < 2) {
+      if (row > 3) return -1;
+      return col * 4 + row;
     }
-    return -1;
+    if (row > 4) return -1;
+    return 8 + row;
   }
   function panelAt(x, y) {
     return x >= PX - 1 && x <= PX + PW + 1 && y >= PY - 1 && y <= PY + PH + 1;
@@ -255,9 +280,10 @@
 
     const hot = inside && x >= HOT_X && y <= HOT_Y;
     if (inside && moved && !hot) suppress = false;
+    if (tapOpen && (suppress || idle >= IDLE_HIDE)) tapOpen = false;
 
     inRect = inside && panelAt(x, y);
-    want = hot && !suppress && idle < IDLE_HIDE;
+    want = !suppress && idle < IDLE_HIDE && (hot || tapOpen);
     if (want) alpha = clamp01(alpha + dt / 0.22);
     else alpha = clamp01(alpha - dt / 0.34);
 
@@ -270,12 +296,38 @@
     void snap;
   }
 
-  /* Devuelve el elemento pulsado o null; consume si el clic cae en el panel. */
-  function pointerDown(x, y) {
+  /* Devuelve el elemento pulsado o null; consume si el clic cae en el panel.
+     `pointerType` separa ratón (que ya tiene hover) de toque/lápiz: en táctil
+     el primer toque en la zona caliente solo abre la brújula y la mantiene
+     visible; el segundo toque en la zona caliente la cierra. Nunca cae al
+     bosque por error. */
+  function pointerDown(x, y, pointerType) {
+    const touchLike = pointerType === 'touch' || pointerType === 'pen';
+    if (touchLike && !panelAt(x, y)) {
+      if (x >= HOT_X && y <= HOT_Y) {
+        if (tapOpen) {
+          tapOpen = false;
+          suppress = false;
+          return { consumed: true, item: null };
+        }
+        suppress = false;
+        tapOpen = true;
+        want = true;
+        alpha = Math.max(alpha, 0.35);
+        idle = 0;
+        return { consumed: true, item: null };
+      }
+      if (tapOpen) {
+        tapOpen = false;
+        idle = 0;
+      }
+      return { consumed: false, item: null };
+    }
     if (!(alpha > 0.15 || want)) return { consumed: false, item: null };
     if (!panelAt(x, y)) return { consumed: false, item: null };
     const idx = itemAt(x, y);
     if (idx >= 0) {
+      tapOpen = false;
       suppress = true;
       idle = 0;
       hoverIdx = -1;
@@ -309,10 +361,10 @@
     ctx.fillStyle = '#0a0705';
     ctx.fillRect(PX + 3, PY + PH - 2, PW - 6, 1);
 
-    // separadores de columna punteados
+    // separadores de columna punteados entre celdas
     ctx.fillStyle = '#33251a';
-    for (const sx of [349, 362]) {
-      for (let y = 10; y <= 62; y += 3) ctx.fillRect(sx, y, 1, 1);
+    for (const sx of [PX + 16, PX + 30]) {
+      for (let y = PY + 4; y <= PY + PH - 4; y += 3) ctx.fillRect(sx, y, 1, 1);
     }
 
     for (let i = 0; i < ITEMS.length; i++) {
@@ -373,9 +425,19 @@
     };
   }
 
-  /* Iconos (para validación de longitudes en QA). */
-  const icons = ICONS;
-  const items = ITEMS;
-
-  R.brujula = { init, update, draw, pointerDown, state, icons, items, PX, PY, PW, PH };
+  /* Iconos y elementos quedan accesibles para validación en QA. */
+  R.brujula = {
+    init,
+    layout,
+    update,
+    draw,
+    pointerDown,
+    state,
+    icons: ICONS,
+    get items() { return ITEMS; },
+    get PX() { return PX; },
+    get PY() { return PY; },
+    PW,
+    PH,
+  };
 })();

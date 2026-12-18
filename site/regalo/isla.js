@@ -16,6 +16,7 @@
   /* Gracia tras abrirse la cápsula: un clic que venía dirigido a la píldora
      en reposo no debe caer en el surco recién colocado. */
   const TAP_GRACE = 550;
+  const MORPH_DUR = 0.3;
 
   /* Lista preparada para más pistas: basta añadir el archivo y una entrada. */
   const TRACKS = [
@@ -33,19 +34,18 @@
   const CW = 200;
   const CH = 52;
   const REST = { x: 64, y: 16, w: 72, h: 20 };
-  const EXP = { x: 8, y: 6, w: 184, h: 40 };
+  const EXP = { x: 6, y: 5, w: 188, h: 42 };
 
-  /* Cajas de control en coordenadas lógicas del lienzo. */
+  /* Cajas de control en coordenadas lógicas del lienzo. Sin flechas de
+     navegación cuando solo hay una pista: progreso y volumen respiran más. */
   const BOX = {
     rest: {
       play: { x: 72, y: 16, w: 20, h: 20 },
     },
     exp: {
-      play: { x: 15, y: 25, w: 20, h: 16 },
-      prev: { x: 35, y: 25, w: 10, h: 16 },
-      next: { x: 46, y: 25, w: 10, h: 16 },
-      seek: { x: 61, y: 23, w: 86, h: 20 },
-      vol: { x: 150, y: 23, w: 40, h: 20 },
+      play: { x: 13, y: 25, w: 18, h: 18 },
+      seek: { x: 36, y: 24, w: 104, h: 22 },
+      vol: { x: 142, y: 24, w: 46, h: 22 },
     },
   };
 
@@ -63,10 +63,10 @@
     vinyl: '#191620', vinylLo: '#0d0b12', vinylHi: '#503d4e', label: '#f0b45a', labelLo: '#a87834',
   };
   const PAL_NIGHT = {
-    bark: '#222c40', barkLit: '#4e6488', barkHi: '#33445f', panel: '#0d1320', panelHi: '#151e30',
-    cream: '#e6eefc', dim: '#8a9ab6', accent: '#ffd98a', accentDim: '#565040',
-    moss: '#4c7a70', mossHi: '#84bca8', groove: '#080b12', shadow: '#03050a',
-    vinyl: '#10141f', vinylLo: '#080b12', vinylHi: '#36445e', label: '#e8c070', labelLo: '#9a7c40',
+    bark: '#232b30', barkLit: '#6b5d42', barkHi: '#3c4a4d', panel: '#0f1920', panelHi: '#18262d',
+    cream: '#f1f0e2', dim: '#9cadb0', accent: '#ffd98a', accentDim: '#8a774a',
+    moss: '#4f8175', mossHi: '#9bd5bd', groove: '#070d13', shadow: '#020507',
+    vinyl: '#101a26', vinylLo: '#070d15', vinylHi: '#48607c', label: '#f2c97a', labelLo: '#a07f47',
   };
 
   function clamp(v, a, b) {
@@ -89,13 +89,18 @@
 
     /* ---------- estado ---------- */
     let scale = scale0;
+    const reduced = !!o.reduced;
     let expanded = false;
+    let openT = 0;
+    let lastReady = false;
     let expandedAt = 0;
     let suppress = false;
     let swallowClick = false;
     let idle = 0;
     let focusCtl = null;
     let hoverCtl = null;
+    let hoverInside = false;
+    let holdFocusExpand = false;
     let palKey = '';
     let pal = PAL_DAY;
 
@@ -106,7 +111,7 @@
     let fadeDur = FADE_IN;
     let pauseAfterFade = false;
     let broken = false;
-    const track = TRACKS[trackIdx];
+    let track = TRACKS[trackIdx];
     const availCount = TRACKS.filter((t) => t.available).length;
 
     let volume = DEFAULT_VOLUME;
@@ -177,13 +182,13 @@
       b.addEventListener('focus', () => {
         focusCtl = ctl;
         bump();
-        if (!expanded) expand();
+        if (!expanded && !holdFocusExpand) expand();
       });
       b.addEventListener('blur', () => {
         if (focusCtl === ctl) focusCtl = null;
       });
-      b.addEventListener('pointerenter', () => {
-        hoverCtl = ctl;
+      b.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'touch') hoverCtl = ctl;
         bump();
       });
       b.addEventListener('pointerleave', () => {
@@ -204,12 +209,13 @@
       inp.addEventListener('focus', () => {
         focusCtl = ctl;
         bump();
+        if (!expanded && !holdFocusExpand) expand();
       });
       inp.addEventListener('blur', () => {
         if (focusCtl === ctl) focusCtl = null;
       });
-      inp.addEventListener('pointerenter', () => {
-        hoverCtl = ctl;
+      inp.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'touch') hoverCtl = ctl;
         bump();
       });
       inp.addEventListener('pointerleave', () => {
@@ -220,19 +226,32 @@
     }
 
     const btnPlay = mkBtn('play', 'Reproducir «So Fine» de Mint Condition');
-    const btnPrev = mkBtn('prev', 'Canción anterior');
-    const btnNext = mkBtn('next', 'Canción siguiente');
     const rngSeek = mkRange('seek', 'Progreso de la canción', 0, 1000, 1);
     const rngVol = mkRange('vol', 'Volumen', 0, 1, 0.05);
-    btnPrev.disabled = true;
-    btnNext.disabled = true;
     rngSeek.value = '0';
     rngVol.value = String(volume);
 
+    const srStatus = document.createElement('span');
+    srStatus.className = 'isla__sr-only';
+    srStatus.setAttribute('role', 'status');
+    srStatus.setAttribute('aria-live', 'polite');
+    srStatus.setAttribute('aria-atomic', 'true');
+
     root.appendChild(canvas);
     root.appendChild(hit);
+    root.appendChild(srStatus);
 
     /* ---------- audio ---------- */
+    function markBroken() {
+      broken = true;
+      playing = false;
+      fade = 0;
+      fadeTarget = 0;
+      pauseAfterFade = false;
+      updatePlayLabel();
+      srStatus.textContent = 'No se pudo cargar «So Fine» de Mint Condition. Audio no disponible.';
+    }
+
     function ensureAudio() {
       if (audio) return;
       try {
@@ -260,18 +279,16 @@
         audio.addEventListener('ended', () => {
           if (availCount > 1) {
             trackIdx = (trackIdx + 1) % TRACKS.length;
-            audio.src = TRACKS[trackIdx].src;
+            track = TRACKS[trackIdx];
+            audio.src = track.src;
             curTime = 0;
+            updatePlayLabel();
             audio.play().catch(() => {});
           }
         });
-        audio.addEventListener('error', () => {
-          broken = true;
-          playing = false;
-          fade = 0;
-        });
+        audio.addEventListener('error', markBroken);
       } catch (e) {
-        broken = true;
+        markBroken();
       }
     }
 
@@ -303,7 +320,11 @@
     }
 
     function updatePlayLabel() {
-      btnPlay.setAttribute('aria-label', playing ? 'Pausar «So Fine» de Mint Condition' : 'Reproducir «So Fine» de Mint Condition');
+      const name = '«' + track.title + '» de ' + track.artist;
+      btnPlay.setAttribute('aria-label', broken ? 'Audio no disponible: ' + name : playing ? 'Pausar ' + name : 'Reproducir ' + name);
+      btnPlay.setAttribute('aria-disabled', broken ? 'true' : 'false');
+      rngSeek.disabled = broken;
+      hit.classList.toggle('has-error', broken);
     }
 
     function doPlay() {
@@ -383,25 +404,31 @@
     function doPlayOrPause() {
       toggle();
     }
-    btnPrev.addEventListener('click', () => {});
-    btnNext.addEventListener('click', () => {});
-
-    rngSeek.addEventListener('pointerdown', () => {
+    function beginDrag(ctl) {
       dragging = true;
-      seeking = true;
-    });
+      if (ctl === 'seek') seeking = true;
+      bump();
+    }
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false;
+      seeking = false;
+      savePrefs(true);
+      bump();
+    }
+    rngSeek.addEventListener('pointerdown', () => beginDrag('seek'));
+    rngVol.addEventListener('pointerdown', () => beginDrag('vol'));
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+
     rngSeek.addEventListener('input', () => {
       seeking = true;
       setSeekFraction(Number(rngSeek.value) / 1000);
     });
     rngSeek.addEventListener('change', () => {
       seeking = false;
-      dragging = false;
-      savePrefs(true);
-    });
-    rngSeek.addEventListener('pointerup', () => {
-      seeking = false;
-      dragging = false;
+      if (!dragging) savePrefs(true);
     });
 
     rngVol.addEventListener('input', () => {
@@ -412,46 +439,135 @@
     });
 
     /* ---------- hover / expansión ---------- */
+    function lerp(a, b, p) {
+      return a + (b - a) * p;
+    }
+    function morphP() {
+      return openT * openT * (3 - 2 * openT);
+    }
+    function mixRect(a, b, round) {
+      const p = morphP();
+      const r = {
+        x: lerp(a.x, b.x, p),
+        y: lerp(a.y, b.y, p),
+        w: lerp(a.w, b.w, p),
+        h: lerp(a.h, b.h, p),
+      };
+      return round ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } : r;
+    }
+    function keyboardCtl() {
+      const active = document.activeElement;
+      if (!active || !hit.contains(active) || !active.dataset) return null;
+      try {
+        return active.matches(':focus-visible') ? active.dataset.ctl || null : null;
+      } catch (e) {
+        return active.dataset.ctl || null;
+      }
+    }
+    function controlsReady() {
+      if (!expanded) return false;
+      if (reduced || openT >= 0.58) return true;
+      // Con foco dentro (teclado o programa) los controles deben estar
+      // disponibles ya: si no, un Tab rápido se saltaría los rangos
+      // mientras el marco todavía está creciendo.
+      const active = document.activeElement;
+      return !!(active && hit.contains(active));
+    }
     function applyMode() {
-      const rect = expanded ? EXP : REST;
+      const ready = controlsReady();
+      lastReady = ready;
       hit.classList.toggle('is-open', expanded);
-      /* controles */
       btnPlay.hidden = false;
-      btnPrev.hidden = !expanded;
-      btnNext.hidden = !expanded;
-      rngSeek.hidden = !expanded;
-      rngVol.hidden = !expanded;
-      btnPlay.tabIndex = 0;
-      btnPrev.tabIndex = expanded ? 0 : -1;
-      btnNext.tabIndex = expanded ? 0 : -1;
-      rngSeek.tabIndex = expanded ? 0 : -1;
-      rngVol.tabIndex = expanded ? 0 : -1;
+      rngSeek.hidden = !ready;
+      rngVol.hidden = !ready;
+      rngSeek.tabIndex = ready ? 0 : -1;
+      rngVol.tabIndex = ready ? 0 : -1;
+      rngSeek.style.pointerEvents = ready ? 'auto' : 'none';
+      rngVol.style.pointerEvents = ready ? 'auto' : 'none';
       layout();
-      void rect;
     }
 
     function layout() {
-      const rect = expanded ? EXP : REST;
+      const rect = mixRect(REST, EXP, false);
       const s = scale;
       canvas.style.width = CW * s + 'px';
       canvas.style.height = CH * s + 'px';
-      hit.style.left = rect.x * s + 'px';
-      hit.style.top = rect.y * s + 'px';
-      hit.style.width = rect.w * s + 'px';
-      hit.style.height = rect.h * s + 'px';
-      const place = (el, b) => {
-        if (!b) return;
-        el.style.left = (b.x - rect.x) * s + 'px';
-        el.style.top = (b.y - rect.y) * s + 'px';
-        el.style.width = b.w * s + 'px';
-        el.style.height = b.h * s + 'px';
+      const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const target = coarse ? 44 : 24;
+      // El área táctil nunca baja de 44 px en puntero grueso, aunque la
+      // cápsula dibujada sea más baja en reposo.
+      const hw = Math.max(rect.w * s, target);
+      const hh = Math.max(rect.h * s, target);
+      const hx = rect.x * s - (hw - rect.w * s) / 2;
+      const hy = rect.y * s - (hh - rect.h * s) / 2;
+      hit.style.left = hx + 'px';
+      hit.style.top = hy + 'px';
+      hit.style.width = hw + 'px';
+      hit.style.height = hh + 'px';
+      // Cajas de control en px CSS relativas al hit. Con puntero grueso crecen
+      // hasta 44 px aunque la cápsula dibujada sea menor; luego se separan lo
+      // justo para no pisarse ni salirse del lienzo (el surco cede ancho si
+      // las tres áreas mínimas no caben).
+      const local = (b) => {
+        const bw = b.w * s;
+        const bh = b.h * s;
+        const w = Math.max(target, bw);
+        const h = Math.max(target, bh);
+        return {
+          x: b.x * s - hx - (w - bw) / 2,
+          y: b.y * s - hy - (h - bh) / 2,
+          w,
+          h,
+        };
       };
-      const boxes = expanded ? BOX.exp : BOX.rest;
-      place(btnPlay, boxes.play);
-      place(btnPrev, boxes.prev);
-      place(btnNext, boxes.next);
-      place(rngSeek, boxes.seek);
-      place(rngVol, boxes.vol);
+      const playBox = local(mixRect(BOX.rest.play, BOX.exp.play, false));
+      const seekBox = local(BOX.exp.seek);
+      const volBox = local(BOX.exp.vol);
+
+      if (controlsReady()) {
+        const lo = -hx;
+        const hi = CW * s - hx;
+        const avail = hi - lo;
+        // 2 px de holgura entre áreas: el redondeo subpíxel del navegador
+        // volvería a tocarlas si se colocan a hueso.
+        let gap = 2;
+        const keep = avail - (playBox.w + volBox.w + 2 * gap);
+        if (keep < seekBox.w) {
+          const w = Math.max(Math.min(seekBox.w, target), keep);
+          seekBox.x += (seekBox.w - w) / 2;
+          seekBox.w = w;
+        }
+        const total = playBox.w + seekBox.w + volBox.w;
+        if (total + 2 * gap > avail) gap = Math.max(0, (avail - total) / 2);
+        // Se empuja lo justo: primero hacia la izquierda para abrir hueco al
+        // surco y al volumen, y después se respetan los bordes del lienzo.
+        seekBox.x = Math.min(seekBox.x, volBox.x - gap - seekBox.w);
+        playBox.x = Math.min(playBox.x, seekBox.x - gap - playBox.w);
+        if (playBox.x < lo) playBox.x = lo;
+        seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
+        volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
+        if (volBox.x + volBox.w > hi) {
+          volBox.x = hi - volBox.w;
+          seekBox.x = Math.min(seekBox.x, volBox.x - gap - seekBox.w);
+          playBox.x = Math.min(playBox.x, seekBox.x - gap - playBox.w);
+          if (playBox.x < lo) {
+            playBox.x = lo;
+            seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
+            volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
+          }
+        }
+      }
+
+      const place = (el, b) => {
+        el.style.left = b.x + 'px';
+        el.style.top = b.y + 'px';
+        el.style.width = b.w + 'px';
+        el.style.height = b.h + 'px';
+      };
+      place(btnPlay, playBox);
+      place(rngSeek, seekBox);
+      place(rngVol, volBox);
+      btnPlay.style.pointerEvents = 'auto';
     }
 
     function bump() {
@@ -459,26 +575,42 @@
       if (expanded) suppress = false;
     }
     function expand() {
-      if (expanded) return;
+      if (expanded) {
+        bump();
+        return;
+      }
       expanded = true;
+      if (reduced) openT = 1;
       expandedAt = performance.now();
       idle = 0;
       applyMode();
     }
     function collapse() {
       if (!expanded) return;
+      // No se recoge mientras el puntero esté encima, haya un arrastre activo
+      // o el foco de teclado viva dentro: el usuario está interactuando.
+      if (dragging || hoverInside || keyboardCtl()) return;
       expanded = false;
+      if (reduced) openT = 0;
       hoverCtl = null;
+      hoverInside = false;
+      const active = document.activeElement;
+      if (active && hit.contains(active) && active !== btnPlay) {
+        holdFocusExpand = true;
+        btnPlay.focus({ preventScroll: true });
+        holdFocusExpand = false;
+      }
       applyMode();
       if (hit.matches(':hover')) suppress = true;
     }
 
     hit.addEventListener('pointerenter', (e) => {
+      hoverInside = e.pointerType !== 'touch';
       bump();
       if (!expanded && !suppress) expand();
-      void e;
     });
-    hit.addEventListener('pointermove', () => {
+    hit.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') hoverInside = true;
       suppress = false;
       bump();
       if (!expanded) expand();
@@ -486,11 +618,17 @@
     hit.addEventListener('pointerdown', () => {
       suppress = false;
       bump();
+      // En táctil el hover es pegajoso y puede suprimir el pointerenter tras
+      // un colapso por inactividad: el toque siempre debe poder reabrir.
+      if (!expanded) expand();
     });
     /* Si el pulsado empieza sobre la cápsula en reposo justo mientras se abre,
        se resuelve aquí antes de que el surco u otro control lo reciba. */
     function restZone(e) {
       if (!expanded || performance.now() - expandedAt > TAP_GRACE) return null;
+      // Si el clic ya cae sobre un rango visible (listo), es suyo: la gracia
+      // solo protege los clics que van al hit o al botón que aún se desplaza.
+      if (e.target === rngSeek || e.target === rngVol) return null;
       const r = canvas.getBoundingClientRect();
       if (!r.width || !r.height) return null;
       const lx = ((e.clientX - r.left) / r.width) * CW;
@@ -529,6 +667,8 @@
       true
     );
     hit.addEventListener('pointerleave', () => {
+      hoverInside = false;
+      hoverCtl = null;
       suppress = false;
       idle = Math.min(idle, IDLE_COLLAPSE - LEAVE_COLLAPSE);
     });
@@ -555,6 +695,7 @@
 
     loadPrefs();
     rngVol.value = String(volume);
+    updatePlayLabel();
     ensureAudio();
     applyMode();
 
@@ -625,7 +766,7 @@
       c.fillRect(Math.round(x), Math.round(y), w || 1, h || 1);
     }
 
-    function drawDisc(c, cx, cy, r, base, lo, hi, spinA) {
+    function drawDisc(c, cx, cy, r, base, lo, hi, spinA, label, labelLo) {
       c.fillStyle = base;
       for (let dy = -r; dy <= r; dy++) {
         const span = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35);
@@ -651,12 +792,21 @@
       plot(c, hx, hy, 1, 1, hi);
       const a2 = a + 0.55;
       plot(c, Math.round(cx + Math.cos(a2) * (r - 2.2)), Math.round(cy + Math.sin(a2) * (r - 2.2)), 1, 1, hi);
-      // etiqueta central
-      c.fillStyle = lo;
-      c.fillRect(cx - 2, cy - 2, 4, 4);
-      c.fillStyle = hi;
-      c.fillRect(cx - 1, cy - 1, 2, 2);
-      plot(c, cx, cy, 1, 1, '#f7ecd2');
+      if (label) {
+        // etiqueta central redonda (5×5 sin esquinas) con agujero
+        c.fillStyle = labelLo;
+        c.fillRect(cx - 1, cy - 2, 3, 5);
+        c.fillRect(cx - 2, cy - 1, 5, 3);
+        c.fillStyle = label;
+        c.fillRect(cx - 1, cy - 1, 3, 3);
+        c.fillStyle = lo;
+        c.fillRect(cx, cy, 1, 1);
+      } else {
+        // disco de botón: centro oscuro
+        c.fillStyle = lo;
+        c.fillRect(cx - 1, cy - 1, 2, 2);
+        plot(c, cx, cy, 1, 1, hi);
+      }
       // muesca giratoria
       const nx = Math.round(cx + Math.cos(a + 2.1) * (r - 3.2));
       const ny = Math.round(cy + Math.sin(a + 2.1) * (r - 3.2));
@@ -686,11 +836,13 @@
     function drawPlayPause(c, cx, cy, isPlaying, color) {
       c.fillStyle = color;
       if (isPlaying) {
-        c.fillRect(cx - 2, cy - 3, 2, 6);
-        c.fillRect(cx + 1, cy - 3, 2, 6);
+        c.fillRect(cx - 2, cy - 3, 2, 7);
+        c.fillRect(cx + 1, cy - 3, 2, 7);
       } else {
+        // triángulo macizo de 5×7 con base recta de 2 px
+        const lens = [7, 7, 5, 3, 1];
         for (let i = 0; i < 5; i++) {
-          const len = i < 2 ? 3 + i * 2 : i === 2 ? 7 : i === 3 ? 5 : 3;
+          const len = lens[i];
           c.fillRect(cx - 2 + i, cy - Math.floor(len / 2), 1, len);
         }
       }
@@ -702,9 +854,13 @@
       c.clearRect(0, 0, CW, CH);
       c.imageSmoothingEnabled = false;
 
-      const rect = expanded ? EXP : REST;
-      const prog = duration > 0 ? clamp01((seeking || dragging ? curTime : curTime) / duration) : 0;
-      const pulse = 0.5 + 0.5 * Math.sin(t * 1.7);
+      const rect = mixRect(REST, EXP, true);
+      const prog = duration > 0 ? clamp01(curTime / duration) : 0;
+      const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
+      const stepAlpha = (a) => Math.ceil(clamp01(a) * 4) / 4;
+      const restAlpha = stepAlpha(1 - openT * 1.7);
+      const expAlpha = stepAlpha((openT - 0.25) / 0.75);
+      const playCol = broken ? pal.dim : playing ? pal.accent : pal.cream;
 
       /* sombra dura de 2 px */
       fillCapsule(c, rect.x + 2, rect.y + 2, rect.w, rect.h, pal.shadow, 0);
@@ -730,117 +886,140 @@
       plot(c, mx - 1, my, 2, 1, pal.moss);
       plot(c, mx + 1, my + 1, 1, 1, pal.moss);
       plot(c, rect.x + 2, rect.y + 3, 1, 1, pal.moss);
-      if (pulse > 0.62) plot(c, mx + 2, my + 1, 1, 1, pal.mossHi);
+      if (!reduced && pulse > 0.62) plot(c, mx + 2, my + 1, 1, 1, pal.mossHi);
 
-      if (!expanded) {
+      /* contenido recortado a la cápsula mientras el marco crece */
+      c.save();
+      c.beginPath();
+      c.rect(rect.x, rect.y, rect.w, rect.h);
+      c.clip();
+
+      if (restAlpha > 0) {
+        c.save();
+        c.globalAlpha = restAlpha;
         /* ----- reposo: cero palabras ----- */
         const pcx = 82;
         const pcy = 26;
         const vcx = 102;
         const vcy = 26;
-        // anillo de progreso alrededor del botón
-        drawRing(c, pcx, pcy, 9, pal.accentDim);
-        drawArc(c, pcx, pcy, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-        if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
-          plot(c, pcx, pcy - 9, 1, 1, pal.accent);
+        // anillo de progreso alrededor del botón (2 px de grosor)
+        drawRing(c, pcx, pcy, 9, broken ? pal.groove : pal.accentDim);
+        drawRing(c, pcx, pcy, 8, broken ? pal.groove : pal.accentDim);
+        if (!broken) {
+          drawArc(c, pcx, pcy, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
+          drawArc(c, pcx, pcy, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
+          if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
+            plot(c, pcx, pcy - 9, 1, 1, pal.accent);
+            plot(c, pcx, pcy - 8, 1, 1, pal.accent);
+          }
         }
         drawDisc(c, pcx, pcy, 6, pal.vinyl, pal.vinylLo, pal.vinylHi, 0);
-        drawPlayPause(c, pcx, pcy, playing, playing ? pal.accent : pal.cream);
-        // vinilo
-        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin);
-        // cuatro barritas de ecualizador
+        drawPlayPause(c, pcx, pcy, playing, playCol);
+        // vinilo con etiqueta cálida
+        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
+        // cuatro barritas de ecualizador (brotan del surco; quietas si falla el audio)
+        // en pausa mantienen un perfil bajo para leerse como ecualizador
+        const restH = [2, 4, 3, 5];
         for (let i = 0; i < 4; i++) {
-          const h = Math.max(1, Math.round(1 + bands[i] * 8));
-          const bx = 114 + i * 4;
-          const by = 31 - h;
+          const liveH = Math.round(2 + bands[i] * 7);
+          const h = broken ? 2 : Math.min(9, Math.max(playing ? 2 : restH[i], liveH));
+          const bx = 113 + i * 4;
+          const by = 32 - h;
           c.fillStyle = pal.groove;
-          c.fillRect(bx, 23, 2, 9);
-          c.fillStyle = i === 3 && bands[i] > 0.6 ? pal.accent : pal.mossHi;
-          c.fillRect(bx, by, 2, h);
+          c.fillRect(bx, 23, 3, 9);
+          c.fillStyle = i === 3 && bands[i] > 0.6 ? pal.accent : broken ? pal.accentDim : pal.mossHi;
+          c.fillRect(bx, by, 3, h);
           if (h > 2) {
             c.fillStyle = pal.moss;
-            c.fillRect(bx, by + h - 1, 2, 1);
+            c.fillRect(bx, by + h - 1, 3, 1);
           }
         }
         // lengüeta de corteza bajo el musgo
         c.fillStyle = pal.barkHi;
         c.fillRect(rect.x + 3, rect.y + rect.h - 4, 2, 1);
-      } else {
+        c.restore();
+      }
+
+      if (expAlpha > 0) {
+        c.save();
+        c.globalAlpha = expAlpha;
         /* ----- expandida ----- */
         // vinilo girando arriba a la izquierda
-        drawDisc(c, 26, 18, 8, pal.vinyl, pal.vinylLo, pal.vinylHi, spin);
+        drawDisc(c, 26, 18, 8, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
         // título en Departure Mono (solo visible aquí)
         const title = track.label;
         const tx = pixelText(title, pal.cream);
-        const availW = EXP.x + EXP.w - 14 - 40;
+        const availW = EXP.x + EXP.w - 12 - 40;
         const drawX = Math.round(40 + Math.max(0, (availW - tx.w) / 2));
         c.drawImage(tx.canvas, drawX - tx.pad, 9);
         // subrayado de musgo del título
         c.fillStyle = pal.moss;
-        c.fillRect(drawX - 2, 21, Math.min(tx.w + 2, 60), 1);
+        c.fillRect(drawX - 2, 21, Math.min(tx.w + 4, availW + 4), 1);
         c.fillStyle = pal.mossHi;
         c.fillRect(drawX - 2, 21, 5, 1);
 
-        const pcy = 33;
-        // botón play con anillo de progreso
-        drawRing(c, 25, pcy, 6, pal.accentDim);
-        drawArc(c, 25, pcy, 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-        drawPlayPause(c, 25, pcy, playing, playing ? pal.accent : pal.cream);
+        // botón play con anillo de progreso (sin flechas: una sola pista)
+        const pcx = 22;
+        const pcy = 34;
+        drawRing(c, pcx, pcy, 7, broken ? pal.groove : pal.accentDim);
+        drawRing(c, pcx, pcy, 6, broken ? pal.groove : pal.accentDim);
+        if (!broken) {
+          drawArc(c, pcx, pcy, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
+          drawArc(c, pcx, pcy, 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
+          if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
+            plot(c, pcx, pcy - 7, 1, 1, pal.accent);
+            plot(c, pcx, pcy - 6, 1, 1, pal.accent);
+          }
+        }
+        drawPlayPause(c, pcx, pcy, playing, playCol);
 
-        // anterior / siguiente (apagados con una sola pista)
-        const navCol = pal.dim;
-        c.fillStyle = navCol;
-        // anterior: barra + triángulo izquierda
-        c.fillRect(37, pcy - 3, 1, 6);
-        for (let i = 0; i < 4; i++) c.fillRect(42 - i, pcy - i, 1, i * 2 + 1);
-        // siguiente: triángulo derecha + barra
-        for (let i = 0; i < 4; i++) c.fillRect(48 + i, pcy - i, 1, i * 2 + 1);
-        c.fillRect(52, pcy - 3, 1, 6);
-        void navCol;
-
-        // surco de progreso
-        const sx0 = 64;
-        const sx1 = 144;
-        const sy = pcy;
+        // surco de progreso: ocupa el hueco que dejaron las flechas ausentes
+        const sx0 = 40;
+        const sx1 = 136;
+        const sy = 34;
         c.fillStyle = pal.groove;
-        c.fillRect(sx0, sy, sx1 - sx0, 2);
+        c.fillRect(sx0, sy - 1, sx1 - sx0, 4);
         const fx = Math.round(sx0 + (sx1 - sx0) * prog);
         c.fillStyle = pal.accentDim;
         c.fillRect(sx0, sy, fx - sx0, 2);
-        c.fillStyle = playHover('seek') ? pal.cream : pal.accent;
+        c.fillStyle = broken ? pal.dim : playHover('seek') ? pal.cream : pal.accent;
         c.fillRect(sx0, sy, fx - sx0, 1);
         // tirador
-        const knobC = playHover('seek') || focusCtl === 'seek' ? pal.cream : pal.accent;
+        const knobC = broken ? pal.dim : playHover('seek') || focusCtl === 'seek' ? pal.cream : pal.accent;
         c.fillStyle = pal.shadow;
-        c.fillRect(fx - 1, sy - 3, 3, 7);
+        c.fillRect(fx - 2, sy - 3, 5, 7);
         c.fillStyle = knobC;
-        c.fillRect(fx - 1, sy - 2, 2, 5);
+        c.fillRect(fx - 2, sy - 2, 3, 5);
         // muescas del surco
         c.fillStyle = pal.barkHi;
-        for (let k = 1; k < 4; k++) c.fillRect(Math.round(sx0 + ((sx1 - sx0) * k) / 4), sy + 3, 1, 1);
+        for (let k = 1; k < 4; k++) c.fillRect(Math.round(sx0 + ((sx1 - sx0) * k) / 4), sy + 4, 1, 1);
 
-        // volumen: bocina + muescas
+        // volumen: bocina gruesa + teclas (más anchas que antes por el hueco ganado)
         c.fillStyle = pal.dim;
-        c.fillRect(151, pcy - 1, 2, 3);
-        for (let i = 0; i < 3; i++) c.fillRect(153 + i, pcy - 2 - i, 1, 5 + i * 2);
-        const vx0 = 162;
-        const vTicks = 8;
+        c.fillRect(145, sy - 1, 3, 3);
+        c.fillRect(148, sy - 2, 1, 5);
+        c.fillRect(149, sy - 3, 2, 7);
+        c.fillRect(151, sy - 4, 2, 9);
+        const vx0 = 157;
+        const vTicks = 10;
         for (let i = 0; i < vTicks; i++) {
           const on = (i + 0.5) / vTicks <= volume;
           const h = 3 + ((i * 2) % 3);
-          c.fillStyle = on ? (i >= 6 ? pal.accent : pal.mossHi) : pal.groove;
-          c.fillRect(vx0 + i * 3, pcy - 1 - Math.floor(h / 2), 2, h);
+          c.fillStyle = on ? (i >= 7 ? pal.accent : pal.mossHi) : pal.groove;
+          c.fillRect(vx0 + i * 3, sy - Math.floor(h / 2), 2, h);
         }
         if (playHover('vol') || focusCtl === 'vol') {
           const vi = Math.min(vTicks - 1, Math.floor(volume * vTicks));
           c.fillStyle = pal.cream;
-          c.fillRect(vx0 + vi * 3, pcy - 5, 2, 1);
+          c.fillRect(vx0 + vi * 3, sy - 6, 2, 1);
         }
+        c.restore();
       }
+      c.restore();
 
       /* horquillas de foco para teclado (solo lector visual) */
       if (focusCtl) {
-        const box = expanded ? BOX.exp[focusCtl === 'volume' ? 'vol' : focusCtl] : BOX.rest.play;
+        const box = expanded ? BOX.exp[focusCtl] : BOX.rest.play;
         if (box) {
           const bx = box.x - 2;
           const by = box.y + 1;
@@ -949,10 +1128,20 @@
         savePrefs(false);
       }
 
+      /* morph de la cápsula entre reposo y expandida */
+      const targetOpen = expanded ? 1 : 0;
+      if (openT !== targetOpen) {
+        const stepT = dt / MORPH_DUR;
+        openT = targetOpen > openT ? Math.min(1, openT + stepT) : Math.max(0, openT - stepT);
+        layout();
+      }
+      // los rangos aparecen cuando el marco ya casi está abierto (o al recibir foco)
+      if (controlsReady() !== lastReady) applyMode();
+
       /* recogerse sola sin interacción */
       if (expanded) {
         idle += dt;
-        if (idle > IDLE_COLLAPSE && !btnPlay.matches(':active') && !dragging) collapse();
+        if (idle > IDLE_COLLAPSE) collapse();
       }
 
       draw(snap, t);
