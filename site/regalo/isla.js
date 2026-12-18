@@ -35,36 +35,55 @@
   const CW = 200;
   const CH = 52;
   const REST = { x: 64, y: 16, w: 72, h: 20 };
-  const EXP = { x: 6, y: 5, w: 188, h: 42 };
+  const EXP = { x: 3, y: 3, w: 192, h: 44 };
 
   /* Cajas de control en coordenadas lógicas del lienzo. Sin flechas de
-     navegación cuando solo hay una pista: progreso y volumen respiran más. */
+     navegación cuando solo hay una pista: progreso y volumen respiran más.
+     La fila superior de la isla abierta lleva vinilo, rótulo y ecualizador;
+     la inferior, play/pausa, surco de progreso y volumen. */
   const BOX = {
     rest: {
       play: { x: 72, y: 16, w: 20, h: 20 },
     },
     exp: {
-      play: { x: 13, y: 25, w: 18, h: 18 },
-      seek: { x: 36, y: 24, w: 104, h: 22 },
-      vol: { x: 142, y: 24, w: 46, h: 22 },
+      play: { x: 11, y: 27, w: 16, h: 16 },
+      seek: { x: 34, y: 27, w: 104, h: 16 },
+      vol: { x: 140, y: 27, w: 49, h: 16 },
     },
+  };
+
+  /* Disposición interna de la isla expandida (coordenadas del lienzo). */
+  const LAY = {
+    vinyl: { cx: 19, cy: 15, r: 7 },
+    title: { x0: 31, x1: 169, y: 9, underlineY: 21 },
+    eq: { x: 172, y: 21, maxH: 10 },
+    play: { cx: 19, cy: 35, r: 7 },
+    seek: { x0: 36, x1: 136, y: 35 },
+    vol: { ticksX: 159, ticks: 10, step: 3, tickW: 2, y: 35 },
+  };
+
+  /* Horquillas de foco de la isla abierta (coordenadas del lienzo). */
+  const FOCUS = {
+    play: { x: 10, y: 27, w: 19, h: 17 },
+    seek: { x: 33, y: 28, w: 106, h: 15 },
+    vol: { x: 141, y: 28, w: 48, h: 15 },
   };
 
   /* ---------- paletas de la isla (día / atardecer / noche) ---------- */
   const PAL_DAY = {
-    bark: '#4a3420', barkLit: '#90683a', barkHi: '#6b4a2a', panel: '#201811', panelHi: '#2c2117',
+    bark: '#4a3420', barkLit: '#90683a', barkHi: '#6b4a2a', panel: '#201811', panelLo: '#17110c', panelHi: '#2c2117',
     cream: '#f7ecd2', dim: '#a8987d', accent: '#ffcf73', accentDim: '#7a5f36',
     moss: '#5f8238', mossHi: '#a4c85c', groove: '#120e0a', shadow: '#05070a',
     vinyl: '#171c27', vinylLo: '#0c1018', vinylHi: '#42536b', label: '#e8b45a', labelLo: '#a87834',
   };
   const PAL_DUSK = {
-    bark: '#3f2a1c', barkLit: '#a06434', barkHi: '#704524', panel: '#1d1410', panelHi: '#2a1c14',
+    bark: '#3f2a1c', barkLit: '#a06434', barkHi: '#704524', panel: '#1d1410', panelLo: '#140e0b', panelHi: '#2a1c14',
     cream: '#ffe9c8', dim: '#c09a7c', accent: '#ffb865', accentDim: '#7c5432',
     moss: '#667f38', mossHi: '#b0c866', groove: '#140d09', shadow: '#060509',
     vinyl: '#191620', vinylLo: '#0d0b12', vinylHi: '#503d4e', label: '#f0b45a', labelLo: '#a87834',
   };
   const PAL_NIGHT = {
-    bark: '#232b30', barkLit: '#6b5d42', barkHi: '#3c4a4d', panel: '#0f1920', panelHi: '#18262d',
+    bark: '#232b30', barkLit: '#6b5d42', barkHi: '#3c4a4d', panel: '#0f1920', panelLo: '#0a1217', panelHi: '#18262d',
     cream: '#f1f0e2', dim: '#9cadb0', accent: '#ffd98a', accentDim: '#8a774a',
     moss: '#4f8175', mossHi: '#9bd5bd', groove: '#070d13', shadow: '#020507',
     vinyl: '#101a26', vinylLo: '#070d15', vinylHi: '#48607c', label: '#f2c97a', labelLo: '#a07f47',
@@ -124,6 +143,7 @@
     let seeking = false;
     let seekPreview = -1;
     let dragging = false;
+    let dragCtl = null;
     let spin = 0;
     let level = 0;
     let react = 0;
@@ -407,12 +427,14 @@
     }
     function beginDrag(ctl) {
       dragging = true;
+      dragCtl = ctl;
       if (ctl === 'seek') seeking = true;
       bump();
     }
     function endDrag() {
       if (!dragging) return;
       dragging = false;
+      dragCtl = null;
       seeking = false;
       savePrefs(true);
       bump();
@@ -768,6 +790,23 @@
       c.fillRect(Math.round(x), Math.round(y), w || 1, h || 1);
     }
 
+    function fillCircle(c, cx, cy, r, color) {
+      c.fillStyle = color;
+      for (let dy = -r; dy <= r; dy++) {
+        const span = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35);
+        if (span <= 0 && dy !== 0) continue;
+        c.fillRect(cx - span, cy + dy, span * 2 + 1, 1);
+      }
+    }
+
+    /* Píldora de 5×7 px con las esquinas de 1 px comidas (tirador del surco). */
+    function fillKnob(c, x, y, color) {
+      c.fillStyle = color;
+      c.fillRect(x + 1, y, 3, 1);
+      c.fillRect(x, y + 1, 5, 5);
+      c.fillRect(x + 1, y + 6, 3, 1);
+    }
+
     function drawDisc(c, cx, cy, r, base, lo, hi, spinA, label, labelLo) {
       c.fillStyle = base;
       for (let dy = -r; dy <= r; dy++) {
@@ -890,6 +929,55 @@
       plot(c, rect.x + 2, rect.y + 3, 1, 1, pal.moss);
       if (!reduced && pulse > 0.62) plot(c, mx + 2, my + 1, 1, 1, pal.mossHi);
 
+      /* ornamentos de marco solo en la isla abierta: el reposo queda intacto */
+      if (expAlpha > 0) {
+        c.save();
+        c.globalAlpha = expAlpha;
+        // bisel interior: sombra tenue bajo la luz superior del panel
+        c.fillStyle = pal.panelLo;
+        c.fillRect(rect.x + 5, rect.y + 3, rect.w - 10, 1);
+        // vetas de corteza en los cantos superior e inferior
+        c.fillStyle = pal.barkHi;
+        c.fillRect(rect.x + 11, rect.y + 1, 7, 1);
+        c.fillRect(rect.x + 34, rect.y + 1, 9, 1);
+        c.fillRect(rect.x + 78, rect.y + 1, 11, 1);
+        c.fillRect(rect.x + 126, rect.y + 1, 8, 1);
+        c.fillRect(rect.x + 152, rect.y + 1, 10, 1);
+        c.fillRect(rect.x + 14, rect.y + rect.h - 2, 7, 1);
+        c.fillRect(rect.x + 54, rect.y + rect.h - 2, 11, 1);
+        c.fillRect(rect.x + 94, rect.y + rect.h - 2, 6, 1);
+        c.fillRect(rect.x + 138, rect.y + rect.h - 2, 10, 1);
+        c.fillRect(rect.x + 170, rect.y + rect.h - 2, 8, 1);
+        c.fillStyle = pal.barkLit;
+        c.fillRect(rect.x + 21, rect.y + 1, 3, 1);
+        c.fillRect(rect.x + 58, rect.y + 1, 3, 1);
+        c.fillRect(rect.x + 103, rect.y + 1, 4, 1);
+        c.fillRect(rect.x + 174, rect.y + 1, 4, 1);
+        c.fillRect(rect.x + 35, rect.y + rect.h - 2, 3, 1);
+        c.fillRect(rect.x + 118, rect.y + rect.h - 2, 4, 1);
+        c.fillRect(rect.x + 160, rect.y + rect.h - 2, 3, 1);
+        // fibras verticales en los cantos
+        c.fillStyle = pal.barkHi;
+        c.fillRect(rect.x + 1, rect.y + 9, 1, 6);
+        c.fillRect(rect.x + 1, rect.y + 27, 1, 5);
+        c.fillRect(rect.x + rect.w - 2, rect.y + 12, 1, 7);
+        c.fillRect(rect.x + rect.w - 2, rect.y + 30, 1, 4);
+        // musgo extra: brote junto al de reposo y mata en el extremo derecho
+        plot(c, rect.x + 10, rect.y - 1, 1, 1, pal.moss);
+        plot(c, rect.x + 11, rect.y - 2, 1, 1, pal.moss);
+        plot(c, rect.x + 12, rect.y - 1, 1, 1, pal.mossHi);
+        plot(c, rect.x + 11, rect.y + 1, 1, 1, pal.moss);
+        const rx = rect.x + rect.w - 9;
+        plot(c, rx, rect.y - 1, 1, 1, pal.moss);
+        plot(c, rx + 1, rect.y - 2, 1, 1, pal.mossHi);
+        plot(c, rx + 2, rect.y - 1, 1, 1, pal.moss);
+        plot(c, rx + 1, rect.y, 1, 1, pal.moss);
+        plot(c, rect.x + rect.w - 7, rect.y + rect.h - 1, 1, 1, pal.moss);
+        plot(c, rect.x + rect.w - 6, rect.y + rect.h - 1, 1, 1, pal.mossHi);
+        if (!reduced && pulse > 0.62) plot(c, rx + 2, rect.y, 1, 1, pal.mossHi);
+        c.restore();
+      }
+
       /* contenido recortado a la cápsula mientras el marco crece */
       c.save();
       c.beginPath();
@@ -923,8 +1011,9 @@
         // en pausa mantienen un perfil bajo para leerse como ecualizador
         const restH = [2, 4, 3, 5];
         for (let i = 0; i < 4; i++) {
-          const liveH = Math.round(2 + bands[i] * 7);
-          const h = broken ? 2 : Math.min(9, Math.max(playing ? 2 : restH[i], liveH));
+          const liveH = reduced || !playing ? 0 : Math.round(2 + bands[i] * 7);
+          const baseH = playing && !reduced ? 2 : restH[i];
+          const h = broken ? 2 : Math.min(9, Math.max(baseH, liveH));
           const bx = 113 + i * 4;
           const by = 32 - h;
           c.fillStyle = pal.groove;
@@ -945,98 +1034,153 @@
       if (expAlpha > 0) {
         c.save();
         c.globalAlpha = expAlpha;
-        /* ----- expandida ----- */
-        // vinilo girando arriba a la izquierda
-        drawDisc(c, 26, 18, 8, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
-        // título en Departure Mono (solo visible aquí)
+        /* ----- expandida: dos filas limpias, cero texto en reposo ----- */
+        const expHot = (ctl) => playHover(ctl) || focusCtl === ctl || (dragging && dragCtl === ctl);
+
+        // fila superior: vinilo girando, rótulo y ecualizador
+        drawDisc(c, LAY.vinyl.cx, LAY.vinyl.cy, LAY.vinyl.r, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
+
         const title = track.label;
         const tx = pixelText(title, pal.cream);
-        const availW = EXP.x + EXP.w - 12 - 40;
-        const drawX = Math.round(40 + Math.max(0, (availW - tx.w) / 2));
-        c.drawImage(tx.canvas, drawX - tx.pad, 9);
+        const tAvail = LAY.title.x1 - LAY.title.x0;
+        const drawX = Math.round(LAY.title.x0 + Math.max(0, (tAvail - tx.w) / 2));
+        // sombra dura de 1 px: profundidad sin suavizar la tipografía 1-bit
+        const txShadow = pixelText(title, pal.panelLo);
+        c.drawImage(txShadow.canvas, drawX - txShadow.pad + 1, LAY.title.y + 1);
+        c.drawImage(tx.canvas, drawX - tx.pad, LAY.title.y);
         // subrayado de musgo del título
         c.fillStyle = pal.moss;
-        c.fillRect(drawX - 2, 21, Math.min(tx.w + 4, availW + 4), 1);
+        c.fillRect(drawX - 2, LAY.title.underlineY, tx.w + 4, 1);
         c.fillStyle = pal.mossHi;
-        c.fillRect(drawX - 2, 21, 5, 1);
+        c.fillRect(drawX - 2, LAY.title.underlineY, 5, 1);
 
-        // botón play con anillo de progreso (sin flechas: una sola pista)
-        const pcx = 22;
-        const pcy = 34;
-        drawRing(c, pcx, pcy, 7, broken ? pal.groove : pal.accentDim);
-        drawRing(c, pcx, pcy, 6, broken ? pal.groove : pal.accentDim);
-        if (!broken) {
-          drawArc(c, pcx, pcy, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          drawArc(c, pcx, pcy, 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
-            plot(c, pcx, pcy - 7, 1, 1, pal.accent);
-            plot(c, pcx, pcy - 6, 1, 1, pal.accent);
+        // ecualizador de 4 barras al final de la fila superior
+        const eqRest = [3, 6, 4, 8];
+        for (let i = 0; i < 4; i++) {
+          const bx = LAY.eq.x + i * 4;
+          const liveH = reduced || !playing ? 0 : Math.round(2 + bands[i] * (LAY.eq.maxH - 2));
+          const baseH = playing && !reduced ? 2 : eqRest[i];
+          const h = broken ? 2 : Math.min(LAY.eq.maxH, Math.max(baseH, liveH));
+          c.fillStyle = pal.groove;
+          c.fillRect(bx, LAY.eq.y - LAY.eq.maxH, 3, LAY.eq.maxH);
+          c.fillStyle = i === 3 && bands[i] > 0.6 && !reduced ? pal.accent : broken ? pal.accentDim : pal.mossHi;
+          c.fillRect(bx, LAY.eq.y - h, 3, h);
+          if (h > 2) {
+            c.fillStyle = pal.moss;
+            c.fillRect(bx, LAY.eq.y - 1, 3, 1);
           }
         }
+
+        // fila inferior: play con anillo de estado, surco de progreso y volumen
+        const pcx = LAY.play.cx;
+        const pcy = LAY.play.cy;
+        const sy = LAY.seek.y;
+        const playHot = expHot('play');
+        drawRing(c, pcx, pcy, LAY.play.r, broken ? pal.groove : playHot ? pal.cream : playing ? pal.accent : pal.accentDim);
+        fillCircle(c, pcx, pcy, 5, pal.groove);
         drawPlayPause(c, pcx, pcy, playing, playCol);
 
-        // surco de progreso: ocupa el hueco que dejaron las flechas ausentes
-        const sx0 = 40;
-        const sx1 = 136;
-        const sy = 34;
-        c.fillStyle = pal.groove;
-        c.fillRect(sx0, sy - 1, sx1 - sx0, 4);
-        const fx = Math.round(sx0 + (sx1 - sx0) * prog);
-        c.fillStyle = pal.accentDim;
-        c.fillRect(sx0, sy, fx - sx0, 2);
-        c.fillStyle = broken ? pal.dim : playHover('seek') ? pal.cream : pal.accent;
-        c.fillRect(sx0, sy, fx - sx0, 1);
-        // tirador
-        const knobC = broken ? pal.dim : playHover('seek') || focusCtl === 'seek' ? pal.cream : pal.accent;
-        c.fillStyle = pal.shadow;
-        c.fillRect(fx - 2, sy - 3, 5, 7);
-        c.fillStyle = knobC;
-        c.fillRect(fx - 2, sy - 2, 3, 5);
-        // muescas del surco
+        // surco de progreso: pista redondeada, relleno, muescas y tirador píldora
+        const sx0 = LAY.seek.x0;
+        const sx1 = LAY.seek.x1;
+        const sw = sx1 - sx0 + 1;
+        const progX = Math.round(sx0 + (sx1 - sx0) * prog);
+        const seekHot = expHot('seek');
+        fillCapsule(c, sx0, sy - 1, sw, 4, pal.groove, 0);
+        if (progX > sx0) {
+          const fw = Math.min(sw, progX - sx0 + 1);
+          if (broken) {
+            c.fillStyle = pal.barkHi;
+            if (fw > 4) c.fillRect(sx0 + 2, sy, fw - 4, 1);
+          } else {
+            fillCapsule(c, sx0, sy - 1, fw, 4, pal.accentDim, 0);
+            const hw = fw - 4;
+            if (hw > 0) {
+              c.fillStyle = seekHot ? pal.cream : pal.accent;
+              c.fillRect(sx0 + 2, sy - 1, hw, 1);
+            }
+          }
+        }
+        // muescas de 25 / 50 / 75 %
         c.fillStyle = pal.barkHi;
         for (let k = 1; k < 4; k++) c.fillRect(Math.round(sx0 + ((sx1 - sx0) * k) / 4), sy + 4, 1, 1);
+        // tirador: píldora de 5×7 con sombra dura y muesca de agarre
+        const kx = clamp(progX, sx0 + 2, sx1 - 2);
+        const knobC = broken ? pal.dim : seekHot ? pal.cream : pal.accent;
+        fillKnob(c, kx - 1, sy - 2, pal.shadow);
+        fillKnob(c, kx - 2, sy - 3, knobC);
+        c.fillStyle = broken ? pal.groove : pal.accentDim;
+        c.fillRect(kx, sy - 1, 1, 3);
 
-        // volumen: bocina gruesa + teclas (más anchas que antes por el hueco ganado)
-        c.fillStyle = pal.dim;
-        c.fillRect(145, sy - 1, 3, 3);
-        c.fillRect(148, sy - 2, 1, 5);
-        c.fillRect(149, sy - 3, 2, 7);
-        c.fillRect(151, sy - 4, 2, 9);
-        const vx0 = 157;
-        const vTicks = 10;
+        // volumen: bocina, ondas proporcionales y 10 teclas
+        const volHot = expHot('vol');
+        const spC = broken ? pal.dim : volHot ? pal.cream : pal.dim;
+        c.fillStyle = spC;
+        c.fillRect(142, sy - 1, 3, 3);
+        c.fillRect(145, sy - 2, 1, 5);
+        c.fillRect(146, sy - 3, 2, 7);
+        if (!broken && volume > 0.02) {
+          c.fillStyle = spC;
+          c.fillRect(150, sy - 2, 1, 1);
+          c.fillRect(151, sy - 1, 1, 3);
+          c.fillRect(150, sy + 2, 1, 1);
+        }
+        if (!broken && volume > 0.45) {
+          c.fillStyle = spC;
+          c.fillRect(153, sy - 4, 1, 1);
+          c.fillRect(154, sy - 3, 1, 1);
+          c.fillRect(155, sy - 2, 1, 5);
+          c.fillRect(154, sy + 3, 1, 1);
+          c.fillRect(153, sy + 4, 1, 1);
+        }
+        const vx0 = LAY.vol.ticksX;
+        const vTicks = LAY.vol.ticks;
         for (let i = 0; i < vTicks; i++) {
           const on = (i + 0.5) / vTicks <= volume;
           const h = 3 + ((i * 2) % 3);
-          c.fillStyle = on ? (i >= 7 ? pal.accent : pal.mossHi) : pal.groove;
-          c.fillRect(vx0 + i * 3, sy - Math.floor(h / 2), 2, h);
+          c.fillStyle = on ? (broken ? pal.accentDim : i >= 7 ? pal.accent : pal.mossHi) : pal.groove;
+          c.fillRect(vx0 + i * LAY.vol.step, sy - Math.floor(h / 2), LAY.vol.tickW, h);
         }
-        if (playHover('vol') || focusCtl === 'vol') {
-          const vi = Math.min(vTicks - 1, Math.floor(volume * vTicks));
+        if (volHot) {
+          const vi = Math.min(vTicks - 1, Math.max(0, Math.floor(volume * vTicks)));
           c.fillStyle = pal.cream;
-          c.fillRect(vx0 + vi * 3, sy - 6, 2, 1);
+          c.fillRect(vx0 + vi * LAY.vol.step, sy - 4, LAY.vol.tickW, 1);
         }
         c.restore();
       }
       c.restore();
 
-      /* horquillas de foco para teclado (solo lector visual) */
+      /* horquillas de foco (lector visual): el foco lo dibuja el lienzo */
       if (focusCtl) {
-        const box = expanded ? BOX.exp[focusCtl] : BOX.rest.play;
-        if (box) {
-          const bx = box.x - 2;
-          const by = box.y + 1;
-          const bw = box.w + 4;
-          const bh = box.h - 2;
-          const col = pal.accent;
-          c.fillStyle = col;
-          c.fillRect(bx, by, 3, 1);
-          c.fillRect(bx, by, 1, 3);
-          c.fillRect(bx + bw - 3, by, 3, 1);
-          c.fillRect(bx + bw - 1, by, 1, 3);
-          c.fillRect(bx, by + bh - 1, 3, 1);
-          c.fillRect(bx, by + bh - 3, 1, 3);
-          c.fillRect(bx + bw - 3, by + bh - 1, 3, 1);
-          c.fillRect(bx + bw - 1, by + bh - 3, 1, 3);
+        let fx = null;
+        let fy = 0;
+        let fw = 0;
+        let fh = 0;
+        if (expanded) {
+          const f = FOCUS[focusCtl];
+          if (f) {
+            fx = f.x;
+            fy = f.y;
+            fw = f.w;
+            fh = f.h;
+          }
+        } else if (focusCtl === 'play') {
+          const b = BOX.rest.play;
+          fx = b.x - 2;
+          fy = b.y + 1;
+          fw = b.w + 4;
+          fh = b.h - 2;
+        }
+        if (fx != null) {
+          c.fillStyle = pal.accent;
+          c.fillRect(fx, fy, 3, 1);
+          c.fillRect(fx, fy, 1, 3);
+          c.fillRect(fx + fw - 3, fy, 3, 1);
+          c.fillRect(fx + fw - 1, fy, 1, 3);
+          c.fillRect(fx, fy + fh - 1, 3, 1);
+          c.fillRect(fx, fy + fh - 3, 1, 3);
+          c.fillRect(fx + fw - 3, fy + fh - 1, 3, 1);
+          c.fillRect(fx + fw - 1, fy + fh - 3, 1, 3);
         }
       }
     }
@@ -1072,13 +1216,14 @@
         audio.volume = clamp01(volume * sm);
       }
 
-      /* nivel del analizador (o pulso sintético si no hay AudioContext) */
+      /* nivel del analizador (o pulso sintético si no hay AudioContext);
+         con reduced-motion el ecualizador queda estático */
       let lv = 0;
       const b0 = bands[0];
       const b1 = bands[1];
       const b2 = bands[2];
       const b3 = bands[3];
-      if (playing && fade > 0.01) {
+      if (playing && fade > 0.01 && !reduced) {
         if (analyser && freqData) {
           analyser.getByteFrequencyData(freqData);
           let sum = 0;
@@ -1108,8 +1253,8 @@
       level += (lv - level) * Math.min(1, dt * 12);
       react += (lv - react) * Math.min(1, dt * 6);
 
-      /* giro del vinilo */
-      if (playing) spin += dt * 2.3;
+      /* giro del vinilo (quieto con reduced-motion) */
+      if (playing && !reduced) spin += dt * 2.3;
 
       /* progreso */
       if (audio) {

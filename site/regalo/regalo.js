@@ -12,7 +12,7 @@
   const FRAME_MS = 1000 / FPS;
   const DAY_MIN = 7.5;
   const PORTRAIT_FOCUS_X = 204;
-  const ISLA_EXPANDED_W = 188;
+  const ISLA_EXPANDED_W = 192;
   const WEATHERS = ['despejado', 'llovizna', 'aguacero', 'niebla', 'rafaga'];
 
   function clamp(v, a, b) {
