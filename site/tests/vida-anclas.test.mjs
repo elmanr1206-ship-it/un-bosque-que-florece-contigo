@@ -116,8 +116,9 @@ describe('vida · anclas (vida-anclas.js)', () => {
       calls++;
       return x === 42 && y === 99;
     };
-    const VA = load(() => {
-      window.REGALO = {
+    let root;
+    const VA = load((win) => {
+      root = win.REGALO = {
         bosque: {
           Y_FAR: 120,
           SCX: new Float32Array(216),
@@ -129,7 +130,7 @@ describe('vida · anclas (vida-anclas.js)', () => {
         },
       };
     });
-    const A = VA.resolve({ REGALO: window.REGALO });
+    const A = VA.resolve({ REGALO: root });
     expect(A.arroyo.streamAt).toBe(customStream);
     expect(A.arroyo.inWater).toBe(customWater);
     expect(A.arroyo.inWater(42, 99)).toBe(true);
