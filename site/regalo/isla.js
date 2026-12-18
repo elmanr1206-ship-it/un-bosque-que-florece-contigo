@@ -1,8 +1,10 @@
 /* Un bosque que florece contigo · isla de música.
-   Cápsula de píxeles arriba al centro: en reposo no muestra ni una palabra;
-   al pasar el cursor o tocarla se abre con el título en Departure Mono, surco
-   de progreso, controles y volumen. Sin autoplay; fundido de entrada de 3 s;
-   recuerda volumen y posición; analizador opcional con degradación limpia. */
+   Cápsula de madera arriba al centro: en reposo es un HUD sin palabras
+   [sol | 24°C | altavoz]; al pasar el cursor o tocarla se abre con el rótulo
+   «So Fine · Mint Condition» en Departure Mono, surco de progreso, controles
+   y volumen. Sin autoplay; carga de audio perezosa (hasta el primer play);
+   fundido de entrada de 3 s; recuerda volumen y posición; analizador opcional
+   con degradación limpia. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -30,17 +32,19 @@
     },
   ];
 
-  /* Lienzo lógico de la isla y geometría (px lógicos). */
+  /* Lienzo lógico de la isla y geometría (px lógicos). En reposo la cápsula
+     coincide con el HUD de madera de la referencia (≈59×83 px de bosque). */
   const CW = 200;
   const CH = 52;
-  const REST = { x: 64, y: 16, w: 72, h: 20 };
+  const REST = { x: 59, y: 15, w: 83, h: 21 };
   const EXP = { x: 6, y: 5, w: 188, h: 42 };
 
   /* Cajas de control en coordenadas lógicas del lienzo. Sin flechas de
-     navegación cuando solo hay una pista: progreso y volumen respiran más. */
+     navegación cuando solo hay una pista: progreso y volumen respiran más.
+     En reposo el altavoz de la derecha es el botón de reproducir/pausar. */
   const BOX = {
     rest: {
-      play: { x: 72, y: 16, w: 20, h: 20 },
+      play: { x: 110, y: 15, w: 30, h: 21 },
     },
     exp: {
       play: { x: 13, y: 25, w: 18, h: 18 },
@@ -55,18 +59,29 @@
     cream: '#f7ecd2', dim: '#a8987d', accent: '#ffcf73', accentDim: '#7a5f36',
     moss: '#5f8238', mossHi: '#a4c85c', groove: '#120e0a', shadow: '#05070a',
     vinyl: '#171c27', vinylLo: '#0c1018', vinylHi: '#42536b', label: '#e8b45a', labelLo: '#a87834',
+    /* HUD de madera de la referencia: borde claro, corteza oscura, panel
+       #302018, corchetes y texto dorado, iconos de sol/altavoz. */
+    hudLit: '#c68f57', hudMid: '#72452f', hudPanel: '#302018', hudPanelHi: '#3a251a',
+    hudBar: '#d29c5e', hudSep: '#a97044', hudInk: '#f4d585',
+    hudSun: '#fed267', hudSunHi: '#ffe49a', hudSunLo: '#e0a53f', hudIcon: '#f5d378',
   };
   const PAL_DUSK = {
     bark: '#3f2a1c', barkLit: '#a06434', barkHi: '#704524', panel: '#1d1410', panelHi: '#2a1c14',
     cream: '#ffe9c8', dim: '#c09a7c', accent: '#ffb865', accentDim: '#7c5432',
     moss: '#667f38', mossHi: '#b0c866', groove: '#140d09', shadow: '#060509',
     vinyl: '#191620', vinylLo: '#0d0b12', vinylHi: '#503d4e', label: '#f0b45a', labelLo: '#a87834',
+    hudLit: '#b57a46', hudMid: '#653c26', hudPanel: '#281a14', hudPanelHi: '#332018',
+    hudBar: '#e0b070', hudSep: '#b07a48', hudInk: '#ffe9c8',
+    hudSun: '#ffc070', hudSunHi: '#ffdc9c', hudSunLo: '#d98f3e', hudIcon: '#f2c68a',
   };
   const PAL_NIGHT = {
     bark: '#232b30', barkLit: '#6b5d42', barkHi: '#3c4a4d', panel: '#0f1920', panelHi: '#18262d',
     cream: '#f1f0e2', dim: '#9cadb0', accent: '#ffd98a', accentDim: '#8a774a',
     moss: '#4f8175', mossHi: '#9bd5bd', groove: '#070d13', shadow: '#020507',
     vinyl: '#101a26', vinylLo: '#070d15', vinylHi: '#48607c', label: '#f2c97a', labelLo: '#a07f47',
+    hudLit: '#7d6d4e', hudMid: '#3d3328', hudPanel: '#101a21', hudPanelHi: '#17232b',
+    hudBar: '#cbb98b', hudSep: '#96825f', hudInk: '#f1e7c8',
+    hudSun: '#ffd98a', hudSunHi: '#ffe9b4', hudSunLo: '#c9a35a', hudIcon: '#e7d7a8',
   };
 
   function clamp(v, a, b) {
@@ -126,6 +141,9 @@
     let spin = 0;
     let level = 0;
     let react = 0;
+    /* Temperatura del HUD en reposo: sale de snap.temperature; 24 °C si el
+       mundo aún no la publica (rama sin la escena nueva). */
+    let tempC = 24;
     const bands = [0, 0, 0, 0];
     let textCache = new Map();
     let fontsCleared = false;
@@ -696,7 +714,8 @@
     loadPrefs();
     rngVol.value = String(volume);
     updatePlayLabel();
-    ensureAudio();
+    /* Carga perezosa: no se crea <audio> ni se pide so-fine.mp3 en reposo;
+       ensureAudio() se invoca en el primer gesto de reproducción (doPlay). */
     applyMode();
 
     /* ---------- texto 1-bit en caché ---------- */
@@ -862,21 +881,20 @@
       const expAlpha = stepAlpha((openT - 0.25) / 0.75);
       const playCol = broken ? pal.dim : playing ? pal.accent : pal.cream;
 
-      /* sombra dura de 2 px */
-      fillCapsule(c, rect.x + 2, rect.y + 2, rect.w, rect.h, pal.shadow, 0);
-
-      /* marco de corteza */
-      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.barkLit, 0);
-      // textura del borde superior: píxeles alternos más claros
-      c.fillStyle = pal.bark;
-      for (let x = rect.x + 5; x < rect.x + rect.w - 5; x += 3) c.fillRect(x, rect.y, 1, 1);
-      fillCapsule(c, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, pal.bark, 0);
-      fillCapsule(c, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, pal.panel, 0);
-      // luz interior muy tenue en el borde superior
-      c.fillStyle = pal.panelHi;
-      c.fillRect(rect.x + 5, rect.y + 2, rect.w - 10, 1);
-      c.fillStyle = pal.bark;
-      c.fillRect(rect.x + 5, rect.y + rect.h - 3, rect.w - 10, 1);
+      /* sombra dura y marco de madera de la referencia: canto claro
+         arriba/abajo, corteza oscura de 2 px y panel interior cálido */
+      fillCapsule(c, rect.x + 1, rect.y + 2, rect.w, rect.h, pal.shadow, 0);
+      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudLit, 0);
+      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudMid, 1);
+      // los laterales pierden el canto claro: solo arriba/abajo va iluminado
+      c.fillStyle = pal.hudMid;
+      c.fillRect(rect.x, rect.y + 4, 1, rect.h - 8);
+      c.fillRect(rect.x + rect.w - 1, rect.y + 4, 1, rect.h - 8);
+      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudMid, 2);
+      fillCapsule(c, rect.x, rect.y, rect.w, rect.h, pal.hudPanel, 3);
+      // luz interior muy tenue en el borde superior del panel
+      c.fillStyle = pal.hudPanelHi;
+      c.fillRect(rect.x + 7, rect.y + 3, rect.w - 14, 1);
 
       /* brizna de musgo en la esquina superior izquierda */
       const mx = rect.x + 5;
@@ -897,46 +915,69 @@
       if (restAlpha > 0) {
         c.save();
         c.globalAlpha = restAlpha;
-        /* ----- reposo: cero palabras ----- */
-        const pcx = 82;
-        const pcy = 26;
-        const vcx = 102;
-        const vcy = 26;
-        // anillo de progreso alrededor del botón (2 px de grosor)
-        drawRing(c, pcx, pcy, 9, broken ? pal.groove : pal.accentDim);
-        drawRing(c, pcx, pcy, 8, broken ? pal.groove : pal.accentDim);
-        if (!broken) {
-          drawArc(c, pcx, pcy, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          drawArc(c, pcx, pcy, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
-            plot(c, pcx, pcy - 9, 1, 1, pal.accent);
-            plot(c, pcx, pcy - 8, 1, 1, pal.accent);
-          }
-        }
-        drawDisc(c, pcx, pcy, 6, pal.vinyl, pal.vinylLo, pal.vinylHi, 0);
-        drawPlayPause(c, pcx, pcy, playing, playCol);
-        // vinilo con etiqueta cálida
-        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
-        // cuatro barritas de ecualizador (brotan del surco; quietas si falla el audio)
-        // en pausa mantienen un perfil bajo para leerse como ecualizador
-        const restH = [2, 4, 3, 5];
-        for (let i = 0; i < 4; i++) {
-          const liveH = Math.round(2 + bands[i] * 7);
-          const h = broken ? 2 : Math.min(9, Math.max(playing ? 2 : restH[i], liveH));
-          const bx = 113 + i * 4;
-          const by = 32 - h;
-          c.fillStyle = pal.groove;
-          c.fillRect(bx, 23, 3, 9);
-          c.fillStyle = i === 3 && bands[i] > 0.6 ? pal.accent : broken ? pal.accentDim : pal.mossHi;
-          c.fillRect(bx, by, 3, h);
-          if (h > 2) {
-            c.fillStyle = pal.moss;
-            c.fillRect(bx, by + h - 1, 3, 1);
-          }
-        }
-        // lengüeta de corteza bajo el musgo
-        c.fillStyle = pal.barkHi;
-        c.fillRect(rect.x + 3, rect.y + rect.h - 4, 2, 1);
+        /* ----- reposo: HUD [sol | 24°C | altavoz], sin palabras ----- */
+        const panelX = rect.x + 3;
+        const panelY = rect.y + 3;
+        const panelW = rect.w - 6;
+        const panelH = rect.h - 6;
+        const midY = Math.floor(rect.y + rect.h / 2);
+        c.save();
+        c.beginPath();
+        c.rect(panelX, panelY, panelW, panelH);
+        c.clip();
+
+        // corchetes verticales claros
+        const brY = midY - 4;
+        const brH = 9;
+        c.fillStyle = pal.hudBar;
+        plot(c, panelX + 3, brY, 1, brH, pal.hudBar);
+        plot(c, panelX + panelW - 6, brY, 1, brH, pal.hudBar);
+
+        // sol: cuerpo redondeado de 5×5, brillo y rayos
+        const sunX = panelX + 15;
+        const sunY = midY;
+        c.fillStyle = pal.hudSun;
+        c.fillRect(sunX - 1, sunY - 2, 3, 1);
+        c.fillRect(sunX - 2, sunY - 1, 5, 3);
+        c.fillRect(sunX - 1, sunY + 2, 3, 1);
+        plot(c, sunX - 1, sunY - 1, 1, 1, pal.hudSunHi);
+        plot(c, sunX, sunY - 2, 1, 1, pal.hudSunHi);
+        c.fillStyle = pal.hudSunLo;
+        c.fillRect(sunX - 1, sunY + 2, 3, 1);
+        c.fillStyle = pal.hudSun;
+        plot(c, sunX, sunY - 5, 1, 1, pal.hudSun);
+        plot(c, sunX, sunY + 5, 1, 1, pal.hudSun);
+        plot(c, sunX - 6, sunY, 1, 1, pal.hudSun);
+        plot(c, sunX + 6, sunY, 1, 1, pal.hudSun);
+        plot(c, sunX - 4, sunY - 4, 1, 1, pal.hudSunLo);
+        plot(c, sunX + 4, sunY - 4, 1, 1, pal.hudSunLo);
+        plot(c, sunX - 4, sunY + 4, 1, 1, pal.hudSunLo);
+        plot(c, sunX + 4, sunY + 4, 1, 1, pal.hudSunLo);
+
+        // separadores verticales
+        const sep1 = panelX + 24;
+        const sep2 = panelX + 49;
+        plot(c, sep1, midY - 3, 1, 8, pal.hudSep);
+        plot(c, sep2, midY - 3, 1, 8, pal.hudSep);
+
+        // temperatura en Departure Mono (único dato del HUD, no es palabra)
+        const tx = pixelText(tempC + '°C', pal.hudInk);
+        const txX = Math.round((sep1 + sep2) / 2 - tx.w / 2);
+        c.drawImage(tx.canvas, txX - tx.pad, midY - 3);
+
+        // altavoz: caja + cono; ondas tenues en pausa y doradas al sonar
+        const spkX = sep2 + 5;
+        const spkCol = broken ? pal.dim : pal.hudIcon;
+        c.fillStyle = spkCol;
+        c.fillRect(spkX, midY - 1, 2, 3);
+        c.fillRect(spkX + 2, midY - 2, 1, 5);
+        c.fillRect(spkX + 3, midY - 3, 2, 7);
+        const waveCol = broken ? pal.dim : pal.hudSep;
+        drawArc(c, spkX + 4, midY, 4, -0.78, 0.78, waveCol);
+        const outerCol = broken ? pal.dim : playing ? (pulse > 0.45 ? pal.hudSun : pal.hudSunLo) : pal.hudSep;
+        drawArc(c, spkX + 4, midY, 6.5, -0.72, 0.72, outerCol);
+
+        c.restore();
         c.restore();
       }
 
@@ -1050,6 +1091,11 @@
       if (key !== palKey) {
         palKey = key;
         pal = key === 'night' ? PAL_NIGHT : key === 'dusk' ? PAL_DUSK : PAL_DAY;
+      }
+      if (snap && typeof snap.temperature === 'number' && isFinite(snap.temperature)) {
+        tempC = Math.round(snap.temperature);
+      } else {
+        tempC = 24;
       }
 
       /* fundido */
