@@ -222,7 +222,7 @@
           if (au >= 1) continue;
           const streak = 0.52 + 0.68 * fbm2((x - cx) / hw * 1.8 + b.seed * 2.3, y * 0.05 + b.seed * 1.7 + phase, 2);
           // la abertura de cielo ya está pintada: los haces no la traman encima
-          const skyCut = 1 - 0.94 * clamp01(gapLight(x, y) * 1.1);
+          const skyCut = 1 - 0.92 * clamp01(gapLight(x, y) * 1.1); // T-09: slightly opened skyCut gate for richer beams (was 0.94);
           const p = Math.pow(1 - au * au, 1.3) * life * streak * b.amp * skyCut;
           if (p < 0.03) continue;
           if (bay(x, y) > Math.min(1, p * 1.8)) continue;
@@ -257,7 +257,7 @@
       for (let x = 0; x < W; x++) {
         if (!onLand(x, y, 1)) continue;
         const m = maskFn(x, y);
-        if (m < 0.1) continue;
+        if (m < 0.08) continue; // T-09: slightly lowered dapple threshold for richer mottled light
         const n = 0.55 + 0.75 * fbm2(x * 0.13 + seed, y * 0.19 + seed * 1.7, 2);
         const p = m * n;
         if (p < 0.08 || bay(x, y) > Math.min(1, p * 0.9)) continue;
@@ -302,8 +302,8 @@
     return c;
   }
   const MIST_LAYERS = [
-    makeMistLayer(3.1, 114, 19, 0.46),
-    makeMistLayer(7.4, 128, 15, 0.36),
+    makeMistLayer(3.1, 114, 19, 0.50), // T-09: enriched mist strength
+    makeMistLayer(7.4, 128, 15, 0.40), // T-09: enriched mist strength
   ];
 
   function makeGlow(size, r, g, b, power) {
@@ -355,7 +355,7 @@
   {
     const r = rng(0x6c11f);
     for (let y = 125; y < H - 1; y++) {
-      if (r() > 0.64) continue;
+      if (r() > 0.62) continue; // T-09: slightly increased glint density for richer stream sparkle
       const count = 1 + (r() < 0.32 ? 1 : 0);
       for (let j = 0; j < count; j++) {
         const u = (r() * 2 - 1) * 0.86;
