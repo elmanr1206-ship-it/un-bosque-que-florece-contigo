@@ -442,45 +442,11 @@
     { ax: 263, ay: 174, rx: 14, ry: 7, s1: 0.37, s2: 0.84, ph: 4.1, wing: 11.4, colA: '#ece6cd', colB: '#b6b9a2' },
     { ax: 101, ay: 149, rx: 17, ry: 8, s1: 0.36, s2: 0.72, ph: 1.2, wing: 10.8, colA: '#f5e5bb', colB: '#d4a868' },
   ];
-  /* píxeles de las siluetas horneadas de pájaros (birdA/birdB): en modo vivo
-     se tapan con el cielo circundante; en still se conserva la base original */
-  const BIRD_COVER = [
-    [277,43,'#fdf4d1'],[278,43,'#fdf4d1'],[271,44,'#fceec9'],[272,44,'#fceec9'],[275,44,'#fdf4d1'],[276,44,'#fdf4d1'],[277,44,'#fdf4d1'],[271,45,'#fdf4d1'],
-    [272,45,'#fdf4d1'],[273,45,'#fdf4d1'],[275,45,'#fdf4d1'],[276,45,'#fdf4d1'],[277,45,'#fdf4d1'],[270,46,'#fdf4d1'],[271,46,'#fdf4d1'],[272,46,'#fdf4d1'],
-    [273,46,'#fdf4d1'],[274,46,'#fdf4d1'],[275,46,'#fdf4d1'],[276,46,'#fdf4d1'],[272,47,'#fceec9'],[273,47,'#fceec9'],[274,47,'#fceec9'],[275,47,'#fceec9'],
-    [276,47,'#fceec9'],[273,48,'#f9e9bd'],[274,48,'#f9e9bd'],[275,48,'#f9e9bd'],[276,48,'#f9e9bd'],[277,48,'#f9e9bd'],[274,49,'#fdf4d1'],[275,49,'#fdf4d1'],
-    [288,60,'#ecdfb1'],[289,60,'#ecdfb1'],[290,60,'#ecdfb1'],[292,60,'#f5e3b5'],[294,60,'#ecdfb1'],[295,60,'#ecdfb1'],[296,60,'#ecdfb1'],[297,60,'#ecdfb1'],
-    [298,60,'#ecdfb1'],[299,60,'#ecdfb1'],[289,61,'#ecdfb1'],[290,61,'#ecdfb1'],[291,61,'#ecdfb1'],[292,61,'#ecdfb1'],[293,61,'#ecdfb1'],[297,61,'#ecdfb1'],
-    [298,61,'#ecdfb1'],[299,61,'#ecdfb1'],[288,62,'#ede1b9'],[289,62,'#ede1b9'],[290,62,'#ede1b9'],[291,62,'#ede1b9'],[292,62,'#ede1b9'],[293,62,'#ede1b9'],
-    [294,62,'#ede1b9'],[295,62,'#ede1b9'],[296,62,'#ede1b9'],[297,62,'#ede1b9'],[298,62,'#ede1b9'],[299,62,'#ede1b9'],[290,63,'#f5e3b5'],[291,63,'#f5e3b5'],
-    [292,63,'#f5e3b5'],[293,63,'#f5e3b5'],[294,63,'#f5e3b5'],[295,63,'#f5e3b5'],[296,63,'#f5e3b5'],[297,63,'#f5e3b5'],[298,63,'#f5e3b5'],[299,63,'#f5e3b5'],
-    [291,64,'#f5e3b5'],[292,64,'#f5e3b5'],[293,64,'#f5e3b5'],[294,64,'#f5e3b5'],[295,64,'#f5e3b5'],[296,64,'#f5e3b5'],[297,64,'#f5e3b5'],[298,64,'#f5e3b5'],
-    [299,64,'#f5e3b5'],[290,65,'#ecdfb1'],[291,65,'#ecdfb1'],[292,65,'#ecdfb1'],[293,65,'#ecdfb1'],[294,65,'#ecdfb1'],[295,65,'#ecdfb1'],[296,65,'#ecdfb1'],
-    [297,65,'#ecdfb1'],[298,65,'#ecdfb1'],[299,65,'#ecdfb1'],[290,66,'#ede1b9'],[291,66,'#ede1b9'],[292,66,'#ede1b9'],[293,66,'#ede1b9'],[294,66,'#ede1b9'],
-    [295,66,'#ede1b9'],[296,66,'#ede1b9'],[297,66,'#ede1b9'],[298,66,'#ede1b9'],[299,66,'#ede1b9'],[289,67,'#ecdfb1'],[290,67,'#ecdfb1'],[291,67,'#ecdfb1'],
-    [292,67,'#ecdfb1'],[293,67,'#ecdfb1'],[294,67,'#ecdfb1'],[295,67,'#ecdfb1'],[296,67,'#ecdfb1'],[297,67,'#ecdfb1'],[298,67,'#ecdfb1'],[299,67,'#ecdfb1'],
-    [288,68,'#ecdfb1'],[289,68,'#ecdfb1'],[290,68,'#ecdfb1'],[291,68,'#ecdfb1'],[292,68,'#ecdfb1'],[293,68,'#ecdfb1'],[294,68,'#ecdfb1'],[295,68,'#ecdfb1'],
-    [296,68,'#ecdfb1'],[297,68,'#ecdfb1'],[298,68,'#ecdfb1'],[299,68,'#ecdfb1'],
-  ];
-
-  const birds = [
-    { off: 0, dy: 0, ph: 0.0, wing: 13.5 },
-    { off: 5, dy: 4, ph: 1.9, wing: 12.1 },
-    { off: 10, dy: 10, ph: 3.7, wing: 14.8 },
-  ];
-  const BIRD_MASK = new Uint8Array(W * H);
-  for (let i = 0; i < BIRD_COVER.length; i++) BIRD_MASK[BIRD_COVER[i][1] * W + BIRD_COVER[i][0]] = 1;
-
   /* ---------- grupos animados de fauna derivados de la base indexada ---------- */
   const PAL_HEX = new Array(256);
   for (let i = 0; i < 256; i++) {
     const p = i * 3;
     PAL_HEX[i] = '#' + ((PAL[p] << 16) | (PAL[p + 1] << 8) | PAL[p + 2]).toString(16).padStart(6, '0');
-  }
-  function isDeerC(i) {
-    const p = i * 3;
-    const r = PAL[p], g = PAL[p + 1], b = PAL[p + 2];
-    return r > 70 && r > g * 1.12 && r > b * 1.25;
   }
   const SQ_COLS = {};
   const SQ_LIST = ['#613d2c', '#795b3e', '#a75c40', '#bd8c5d', '#392f26', '#453a2c', '#272622', '#2f2924', '#cbd2b0', '#cab06c', '#e0d4a5', '#99926b', '#0f1a1d'];
@@ -509,16 +475,20 @@
     }
     return out;
   }
-  const DEER_BACK = [];
-  for (let x = 144; x <= 160; x++) {
-    for (let y = 101; y <= 110; y++) {
-      const i = IDX[y * W + x];
-      if (isDeerC(i)) { DEER_BACK.push({ x: x, y: y, c: PAL_HEX[i] }); break; }
-    }
+  /* aves horneadas de la base (x270..278,y43..49 y x289..297,y61..67): en
+     vivo se mecen sobre el cielo; en still se conserva la base original */
+  function isBirdC(i) {
+    const p = i * 3;
+    return PAL[p] + PAL[p + 1] + PAL[p + 2] < 520;
   }
-  const DEER_MUZZLE = groupPx(164, 168, 114, 120, isDeerC);
-  const DEER_TAIL = groupPx(143, 146, 109, 114, isDeerC);
-  const DEER_EAR = groupPx(157, 160, 108, 110, isDeerC);
+  const BIRD_SPRITES = [
+    { px: groupPx(270, 278, 43, 49, isBirdC), frx: 0.9, fry: 1.35, fx: 0.3, fy: 1.1, ax: 2, ay: 1.4 },
+    { px: groupPx(289, 297, 61, 67, isBirdC), frx: 0.75, fry: 1.1, fx: 2.2, fy: 0.4, ax: 2, ay: 1.6 },
+  ];
+  /* ciervo: sólo gestos aditivos sobre la pose base (nunca mueven patas,
+     lomo ni hocico): puntas de oreja y punta de cola */
+  const DEER_EAR_TIPS = [{ x: 164, y: 112, c: '#603f30' }, { x: 166, y: 112, c: '#603f30' }];
+  const DEER_TAIL_TIP = { x: 142, y: 106, c: '#adac82' };
   const SQ_TAIL_COLS = { '#bd8c5d': 1, '#a75c40': 1, '#795b3e': 1, '#613d2c': 1 };
   function isSqTailC(i) { return SQ_TAIL_COLS[PAL_HEX[i]] === 1; }
   const SQ_TAIL = groupPx(75, 80, 123, 130, isSqTailC);
@@ -659,52 +629,24 @@
       ctx.globalAlpha = 1;
     }
 
-    // 6) pájaros que cruzan la abertura (ciclo 16 s, ~62% visible).
-    // En still se conserva la base original (siluetas horneadas); en vivo se
-    // tapan esas siluetas con el cielo circundante y se dibujan los pájaros.
-    if (!still) {
+    // 6) pájaros del claro: los dos sprites horneados de la base se mecen
+    // con una deriva suave (sin tapar la base ni redibujar siluetas ajenas).
+    if (!still && day > 0.45 && rain < 0.5 && fog < 0.55) {
       ctx.globalAlpha = 1;
-      for (let i = 0; i < BIRD_COVER.length; i++) {
-        const c = BIRD_COVER[i];
-        ctx.fillStyle = M(c[2]);
-        ctx.fillRect(c[0], c[1], 1, 1);
-      }
-      if (day > 0.45 && rain < 0.5 && fog < 0.55) {
-        const cyc = fract((tm - 1.0) / 16);
-        if (cyc < 0.62) {
-          const u = cyc / 0.62;
-          const bx = Math.round(lerp(304, 250, u));
-          const by = Math.round(lerp(42, 64, u) - Math.sin(u * Math.PI) * 3);
-          const skymask = R.paletas && R.paletas.skyMask ? R.paletas.skyMask() : null;
-          const put = function (px, py) {
-            if (px < 0 || px >= W || py < 0 || py >= H) return;
-            const k = py * W + px;
-            if (skymask && !skymask[k] && !BIRD_MASK[k]) return;
-            ctx.fillRect(px, py, 1, 1);
-          };
-          ctx.fillStyle = M('#34433f');
-          ctx.globalAlpha = clamp01(day * 1.2 - rain) * 0.88;
-          for (let i = 0; i < birds.length; i++) {
-            const b = birds[i];
-            const x = Math.round(bx + b.off);
-            const y = Math.round(by + b.dy + Math.sin(tm * 1.7 + b.ph) * 1.2);
-            // cuerpo, pico y cola
-            put(x - 1, y); put(x, y); put(x + 1, y);
-            put(x - 2, y);
-            put(x + 2, y - 1);
-            // alas con aleteo amplio (varios píxeles)
-            const f = Math.sin(tm * b.wing + b.ph);
-            if (f > 0.18) {
-              put(x - 1, y - 1); put(x - 2, y - 2);
-              put(x + 1, y - 1); put(x + 2, y - 2);
-            } else if (f < -0.18) {
-              put(x - 1, y + 1); put(x - 2, y + 2);
-              put(x + 1, y + 1); put(x + 2, y + 2);
-            } else {
-              put(x - 2, y); put(x + 2, y);
-            }
-          }
-          ctx.globalAlpha = 1;
+      for (let i = 0; i < BIRD_SPRITES.length; i++) {
+        const b = BIRD_SPRITES[i];
+        const bx = Math.round(Math.sin(tm * b.frx + b.fx) * b.ax);
+        const by = Math.round(Math.sin(tm * b.fry + b.fy) * b.ay);
+        if (bx === 0 && by === 0) continue;
+        for (let j = 0; j < b.px.length; j++) {
+          const p = b.px[j];
+          ctx.fillStyle = M(p.bg);
+          ctx.fillRect(p.x, p.y, 1, 1);
+        }
+        for (let j = 0; j < b.px.length; j++) {
+          const p = b.px[j];
+          ctx.fillStyle = M(p.c);
+          ctx.fillRect(p.x + bx, p.y + by, 1, 1);
         }
       }
     }
@@ -712,50 +654,22 @@
     // 6b) ciervo y ardilla: micro-animaciones deterministas sobre la fauna base
     {
       const ta = tm - 4.2; // en still la fase es neutra y se conserva la base
-      // ciervo: respiración de 1 px (~2.4 s)
-      if (Math.sin((ta * TAU) / 2.4) > 0.22) {
-        for (let i = 0; i < DEER_BACK.length; i++) {
-          const p = DEER_BACK[i];
+      // ciervo: orejas que se aguzan un instante (fase tm; en still tm=4.2
+      // queda fuera de [1.85, 2.2) + 4k y no dibuja nada)
+      const earP = ((tm - 1.85) % 4 + 4) % 4;
+      if (earP < 0.35) {
+        for (let i = 0; i < DEER_EAR_TIPS.length; i++) {
+          const p = DEER_EAR_TIPS[i];
           ctx.fillStyle = M(p.c);
-          ctx.fillRect(p.x, p.y - 1, 1, 1);
-        }
-      }
-      // ciervo: tirón de oreja breve (~4.7 s)
-      const earP = ((ta + 0.9) % 4.7 + 4.7) % 4.7;
-      if (earP < 0.16) {
-        for (let i = 0; i < DEER_EAR.length; i++) {
-          const p = DEER_EAR[i];
-          ctx.fillStyle = M(p.c);
-          ctx.fillRect(p.x, p.y - 1, 1, 1);
-        }
-      }
-      // ciervo: vaivén de cola de 1 px (~1.8 s)
-      const dxT = Math.round(Math.sin((ta * TAU) / 1.8));
-      if (dxT !== 0) {
-        for (let i = 0; i < DEER_TAIL.length; i++) {
-          const p = DEER_TAIL[i];
-          ctx.fillStyle = M(p.bg);
           ctx.fillRect(p.x, p.y, 1, 1);
         }
-        for (let i = 0; i < DEER_TAIL.length; i++) {
-          const p = DEER_TAIL[i];
-          ctx.fillStyle = M(p.c);
-          ctx.fillRect(p.x + dxT, p.y, 1, 1);
-        }
       }
-      // ciervo: cabeceo al pastar, 1 px (~3.2 s)
-      const dyM = Math.sin((ta * TAU) / 3.2) > 0.35 ? -1 : 0;
-      if (dyM !== 0) {
-        for (let i = 0; i < DEER_MUZZLE.length; i++) {
-          const p = DEER_MUZZLE[i];
-          ctx.fillStyle = M(p.bg);
-          ctx.fillRect(p.x, p.y, 1, 1);
-        }
-        for (let i = 0; i < DEER_MUZZLE.length; i++) {
-          const p = DEER_MUZZLE[i];
-          ctx.fillStyle = M(p.c);
-          ctx.fillRect(p.x, p.y + dyM, 1, 1);
-        }
+      // ciervo: golpecito breve de cola (fase tm; en still tm=4.2 queda fuera
+      // de [4.35, 4.8) + 5.9k y no dibuja nada)
+      const tailP = ((tm - 4.35) % 5.9 + 5.9) % 5.9;
+      if (tailP < 0.45) {
+        ctx.fillStyle = M(DEER_TAIL_TIP.c);
+        ctx.fillRect(DEER_TAIL_TIP.x, DEER_TAIL_TIP.y, 1, 1);
       }
       // ardilla: cola en vaivén continuo (~1.6 s)
       const dxS = Math.round(Math.sin((ta * TAU) / 1.6));
