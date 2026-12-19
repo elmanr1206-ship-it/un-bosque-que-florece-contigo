@@ -925,7 +925,7 @@
       const prog = duration > 0 ? clamp01(curTime / duration) : 0;
       const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
       const stepAlpha = (a) => Math.ceil(clamp01(a) * 4) / 4;
-      const restAlpha = stepAlpha(1 - openT * 2);
+      const restAlpha = stepAlpha((0.7 - openT) / 0.2);
       const expAlpha = stepAlpha((openT - 0.7) / 0.3);
       const playCol = broken ? pal.dim : playing ? pal.accent : pal.cream;
 
