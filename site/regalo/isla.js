@@ -43,7 +43,7 @@
      la inferior, play/pausa, surco de progreso y volumen. */
   const BOX = {
     rest: {
-      play: { x: 72, y: 16, w: 20, h: 20 },
+      play: { x: 112, y: 16, w: 20, h: 20 },
     },
     exp: {
       play: { x: 11, y: 27, w: 16, h: 16 },
@@ -1017,43 +1017,35 @@
       if (restAlpha > 0) {
         c.save();
         c.globalAlpha = restAlpha;
-        /* ----- reposo: cero palabras ----- */
-        const pcx = 82;
-        const pcy = 26;
-        const vcx = 102;
-        const vcy = 26;
-        // anillo de progreso alrededor del botón (2 px de grosor)
-        drawRing(c, pcx, pcy, 9, broken ? pal.groove : pal.accentDim);
-        drawRing(c, pcx, pcy, 8, broken ? pal.groove : pal.accentDim);
-        if (!broken) {
-          drawArc(c, pcx, pcy, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          drawArc(c, pcx, pcy, 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog, pal.accent);
-          if (prog < 0.004 && (playing ? true : pulse > 0.4)) {
-            plot(c, pcx, pcy - 9, 1, 1, pal.accent);
-            plot(c, pcx, pcy - 8, 1, 1, pal.accent);
-          }
-        }
-        drawDisc(c, pcx, pcy, 6, pal.vinyl, pal.vinylLo, pal.vinylHi, 0);
-        drawPlayPause(c, pcx, pcy, playing, playCol);
-        // vinilo con etiqueta cálida
-        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
-        // cuatro barritas de ecualizador (brotan del surco; quietas si falla el audio)
-        // en pausa mantienen un perfil bajo para leerse como ecualizador
-        const restH = [2, 4, 3, 5];
-        for (let i = 0; i < 4; i++) {
-          const liveH = reduced || !playing ? 0 : Math.round(2 + bands[i] * 7);
-          const baseH = playing && !reduced ? 2 : restH[i];
-          const h = broken ? 2 : Math.min(9, Math.max(baseH, liveH));
-          const bx = 113 + i * 4;
-          const by = 32 - h;
-          c.fillStyle = pal.groove;
-          c.fillRect(bx, 23, 3, 9);
-          c.fillStyle = i === 3 && bands[i] > 0.6 && !reduced ? pal.accent : broken ? pal.accentDim : pal.mossHi;
-          c.fillRect(bx, by, 3, h);
-          if (h > 2) {
-            c.fillStyle = pal.moss;
-            c.fillRect(bx, by + h - 1, 3, 1);
-          }
+        /* Reposo como HUD de la referencia: sol, temperatura y audio.
+           El área del icono de audio conserva el control play/pausa. */
+        const sx = 75;
+        const sy = 26;
+        c.fillStyle = pal.accent;
+        c.fillRect(sx - 1, sy - 4, 3, 1);
+        c.fillRect(sx - 1, sy + 3, 3, 1);
+        c.fillRect(sx - 4, sy - 1, 1, 3);
+        c.fillRect(sx + 3, sy - 1, 1, 3);
+        c.fillRect(sx - 2, sy - 2, 5, 5);
+        c.fillStyle = pal.label;
+        c.fillRect(sx - 1, sy - 1, 3, 3);
+        c.fillStyle = pal.barkLit;
+        c.fillRect(84, 20, 1, 12);
+        const temp = pixelText('24°C', pal.cream);
+        c.imageSmoothingEnabled = false;
+        c.drawImage(temp.canvas, 89, 20);
+        c.fillStyle = pal.barkLit;
+        c.fillRect(113, 20, 1, 12);
+        const ax = 122;
+        c.fillStyle = broken ? pal.dim : playCol;
+        c.fillRect(ax - 4, 24, 2, 5);
+        c.fillRect(ax - 2, 22, 2, 9);
+        c.fillRect(ax, 21, 2, 11);
+        if (playing) {
+          c.fillRect(ax + 4, 23, 1, 7);
+          c.fillRect(ax + 6, 21, 1, 11);
+        } else {
+          c.fillRect(ax + 4, 25, 1, 3);
         }
         // lengüeta de corteza bajo el musgo
         c.fillStyle = pal.barkHi;
