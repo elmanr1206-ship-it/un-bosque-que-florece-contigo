@@ -168,6 +168,11 @@
   const flies = [
     { x: 0, y: 0, ph: 0.4, bl: 1.1 },
     { x: 0, y: 0, ph: 2.1, bl: 0.9 },
+    // T-15: más luciérnagas de noche (2 → 6), misma danza y órbita
+    { x: 0, y: 0, ph: 3.4, bl: 1.25 },
+    { x: 0, y: 0, ph: 4.6, bl: 0.8 },
+    { x: 0, y: 0, ph: 5.7, bl: 1.05 },
+    { x: 0, y: 0, ph: 0.9, bl: 1.35 },
   ];
   const fox = { active: false, x: 0, dir: 1, t: 0, idle: 0, done: false };
   const frog = { x: 147, y: 197, jumping: false, j: 0, sx: 0, sy: 0, tx: 0, ty: 0, wait: 0 };
@@ -200,6 +205,7 @@
   let stillFrame = false;
   let ferns = [];
   let flowers = [];
+  let wildflowers = [];
   let shrooms = [];
   let fogVeil = null;
   let breathLight = null;
@@ -332,6 +338,30 @@
       sway: 0,
     }));
 
+    /* T-15: macizo de flores silvestres de la ribera derecha (referencia).
+       Pequeñas flores rojas/naranjas/crema en racimo, con vaivén suave. */
+    wildflowers = [];
+    {
+      const wr = rng(0x77f10);
+      const wSpots = [
+        [240, 159], [245, 163], [250, 158], [255, 162], [260, 157],
+        [265, 161], [270, 158], [243, 168], [248, 171], [253, 167],
+        [258, 172], [263, 168], [268, 173], [246, 176], [256, 178],
+        [266, 177], [251, 174], [261, 175],
+      ];
+      for (let i = 0; i < wSpots.length; i++) {
+        const sp = wSpots[i];
+        const kind = wr();
+        wildflowers.push({
+          x: sp[0] + Math.round((wr() * 2 - 1) * 1.4),
+          y: sp[1] + Math.round((wr() * 2 - 1) * 1.1),
+          ph: wr() * TAU,
+          sc: 0.85 + wr() * 0.4,
+          col: kind < 0.46 ? 0 : kind < 0.8 ? 1 : 2,
+        });
+      }
+    }
+
     /* setas: racimos rojos, de ribera y la seta estrella sobre las anclas */
     const sdefs = anclas.setas.rojas.concat(anclas.setas.riberas, [anclas.setas.especial]);
     shrooms = sdefs.map((d, i) => {
@@ -359,10 +389,11 @@
 
     // posición inicial de las luciérnagas (ancla del claro)
     const lc = anclas.luciernagas;
-    flies[0].x = lc.iniciales[0][0];
-    flies[0].y = lc.iniciales[0][1];
-    flies[1].x = lc.iniciales[1][0];
-    flies[1].y = lc.iniciales[1][1];
+    for (let i = 0; i < flies.length; i++) {
+      const p = lc.iniciales[i % lc.iniciales.length];
+      flies[i].x = p[0] + (i >= 2 ? ((i * 5) % 9) - 4 : 0);
+      flies[i].y = p[1] + (i >= 2 ? ((i * 3) % 7) - 3 : 0);
+    }
 
     // velos tramados (niebla y respiración) y jirones de niebla.
     // El alfa se atenúa en las zonas en sombra (lightAt bajo) para que la
@@ -908,11 +939,13 @@
     const cy = lc.centro[1] + Math.cos(t * 0.17) * 5 - (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
     const rad = lc.radio * 0.7 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
     const lift = flyState.dance * 10;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < flies.length; i++) {
       const f = flies[i];
       const a = flyState.orb + i * Math.PI * 0.9;
-      f.x = cx + Math.cos(a) * rad;
-      f.y = cy + Math.sin(a * 1.25) * rad * 0.42 - Math.sin(flyState.orb * 0.8 + i * 2) * lift * 0.5;
+      // radio con variedad determinista por luciérnaga (0.78–1.10)
+      const radI = rad * (0.78 + ((i * 7) % 5) * 0.08);
+      f.x = cx + Math.cos(a) * radI;
+      f.y = cy + Math.sin(a * 1.25) * radI * 0.42 - Math.sin(flyState.orb * 0.8 + i * 2) * lift * 0.5;
       f.ph += dt * f.bl;
     }
 
@@ -1149,6 +1182,36 @@
       ctx.fillStyle = tone('#dcc988', state, snap);
       ctx.fillRect(hx, hy, 1, 1);
     }
+  }
+
+  /* T-15: flor silvestre pequeña (3×3) del macizo de la ribera derecha */
+  function drawWildflower(ctx, wf, t, snap, state, night) {
+    const sway = stillFrame ? 0 : Math.sin(t * 1.25 + wf.ph) * 0.5;
+    const x = Math.round(wf.x + sway);
+    const y = Math.round(wf.y);
+    const big = wf.sc > 1.0;
+    // tallo
+    ctx.fillStyle = tone('#3a6e46', state, snap);
+    ctx.fillRect(x, y - 2, 1, big ? 3 : 2);
+    // pétalos + centro (se apagan de noche como el resto de la flora)
+    const dim = 1 - night * 0.5;
+    ctx.globalAlpha = dim;
+    // colores saturados para compensar la mezcla serena de tone()
+    const col = wf.col === 0 ? '#e03424' : wf.col === 1 ? '#f08030' : '#f2e6c2';
+    const hi = wf.col === 0 ? '#ff5c40' : wf.col === 1 ? '#ffa050' : '#fdf6e0';
+    ctx.fillStyle = tone(col, state, snap);
+    ctx.fillRect(x - 1, y - 3, 1, 1);
+    ctx.fillRect(x + 1, y - 3, 1, 1);
+    ctx.fillRect(x, y - 4, 1, 1);
+    if (big) {
+      ctx.fillRect(x - 2, y - 3, 1, 1);
+      ctx.fillRect(x + 2, y - 3, 1, 1);
+    }
+    ctx.fillStyle = tone(hi, state, snap);
+    ctx.fillRect(x - 1, y - 4, 1, 1);
+    ctx.fillStyle = tone('#ffd24a', state, snap);
+    ctx.fillRect(x, y - 3, 1, 1);
+    ctx.globalAlpha = 1;
   }
 
   function drawShroomCluster(ctx, sh, t, snap, state, night) {
@@ -1496,6 +1559,8 @@ const by = sy - 6 + Math.round(snail.hide * 1.2 + (stillFrame ? 0 : Math.sin(t *
 
     // ---- flores ----
     for (const fl of flowers) drawFlower(ctx, fl, t, snap, state);
+    // T-15: macizo de flores silvestres de la ribera derecha
+    for (const wf of wildflowers) drawWildflower(ctx, wf, t, snap, state, night);
 
     // ---- setas ----
     const shroomAmt = W8.lluvia * 1.05 + W8.remanso * 0.42 + W8.brisa * 0.45;
@@ -1729,7 +1794,7 @@ const hover = hum.t < 2.4 ? 0 : Math.round(Math.sin(t * 7.5) * 0.9);
     }
     if (ffA > 0.03) {
       const dance = flyState.dance;
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < flies.length; i++) {
         const f = flies[i];
         const x = Math.round(f.x);
         const y = Math.round(f.y);

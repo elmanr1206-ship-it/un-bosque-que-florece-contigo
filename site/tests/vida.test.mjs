@@ -175,9 +175,14 @@ describe('vida · anclas y estado', () => {
     expect(st.snail.y).toBe(152);
     expect(st.frog.x).toBe(147);
     expect(st.frog.y).toBe(197);
+    // T-15: 6 luciérnagas (2 en las anclas + 4 con desfase determinista)
     expect(st.flies.map((f) => [f.x, f.y])).toEqual([
       [278, 142],
       [246, 142],
+      [275, 145],
+      [248, 141],
+      [276, 144],
+      [249, 140],
     ]);
   });
 

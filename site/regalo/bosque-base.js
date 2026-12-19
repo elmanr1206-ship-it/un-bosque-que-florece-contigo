@@ -372,8 +372,8 @@
   {
     const r = rng(0x6c11f);
     for (let y = 125; y < H - 1; y++) {
-      if (r() > 0.62) continue; // T-09: slightly increased glint density for richer stream sparkle
-      const count = 1 + (r() < 0.32 ? 1 : 0);
+      if (r() > 0.74) continue; // T-15: más destellos en el arroyo (antes 0.62)
+      const count = 1 + (r() < 0.4 ? 1 : 0);
       for (let j = 0; j < count; j++) {
         const u = (r() * 2 - 1) * 0.86;
         const x = SCX[y] + u * Math.max(1, SHW[y] - 2);
@@ -394,7 +394,8 @@
   const motes = [];
   {
     const r = rng(0x9a17e);
-    for (let i = 0; i < 62; i++) {
+    // T-15: más polen/motas doradas de día para acercarse a la referencia
+    for (let i = 0; i < 88; i++) {
       let x;
       let y;
       const zone = r();
@@ -458,6 +459,9 @@
     { ax: 319, ay: 165, rx: 15, ry: 9, s1: 0.41, s2: 0.69, ph: 2.3, wing: 12.2, colA: '#f3d791', colB: '#d98c58' },
     { ax: 263, ay: 174, rx: 14, ry: 7, s1: 0.37, s2: 0.84, ph: 4.1, wing: 11.4, colA: '#ece6cd', colB: '#b6b9a2' },
     { ax: 101, ay: 149, rx: 17, ry: 8, s1: 0.36, s2: 0.72, ph: 1.2, wing: 10.8, colA: '#f5e5bb', colB: '#d4a868' },
+    // T-15: mariposas naranjas visibles de la referencia (pradera derecha)
+    { ax: 252, ay: 143, rx: 16, ry: 8, s1: 0.35, s2: 0.71, ph: 3.2, wing: 11.8, colA: '#f0a04c', colB: '#cf6a2a' },
+    { ax: 305, ay: 141, rx: 13, ry: 7, s1: 0.39, s2: 0.67, ph: 5.4, wing: 12.6, colA: '#ea8c3a', colB: '#c05a20' },
   ];
   /* ---------- grupos animados de fauna derivados de la base indexada ---------- */
   const PAL_HEX = new Array(256);
