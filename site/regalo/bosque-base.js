@@ -476,15 +476,126 @@
     return out;
   }
   /* aves horneadas de la base (x270..278,y43..49 y x289..297,y61..67): en
-     vivo se mecen sobre el cielo; en still se conserva la base original */
+     vivo se borran del cielo interpolando el fotograma actual y se sustituyen
+     por dos aves animadas que aletean y recorren el claro; en still se
+     conserva la pintura original */
   function isBirdC(i) {
     const p = i * 3;
     return PAL[p] + PAL[p + 1] + PAL[p + 2] < 520;
   }
-  const BIRD_SPRITES = [
-    { px: groupPx(270, 278, 43, 49, isBirdC), frx: 0.9, fry: 1.35, fx: 0.3, fy: 1.1, ax: 2, ay: 1.4 },
-    { px: groupPx(289, 297, 61, 67, isBirdC), frx: 0.75, fry: 1.1, fx: 2.2, fy: 0.4, ax: 2, ay: 1.6 },
+  const BIRD_BOXES = [
+    { x0: 270, x1: 278, y0: 43, y1: 49 },
+    { x0: 289, x1: 297, y0: 61, y1: 67 },
   ];
+  const BIRD_SAMPLE = { x: 269, y: 43, w: 30, h: 25 };
+  function hexRgb(h) {
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mixHex(a, b, k) {
+    const A = hexRgb(a);
+    const B = hexRgb(b);
+    let s = '#';
+    for (let i = 0; i < 3; i++) {
+      const v = Math.round(A[i] + (B[i] - A[i]) * k);
+      s += (v < 16 ? '0' : '') + v.toString(16);
+    }
+    return s;
+  }
+  /* cada píxel de las siluetas horneadas guarda sus anclas horizontales
+     (l,r) en la fila para reconstruir el cielo que había detrás */
+  const BIRD_BAKED = [];
+  for (let bi = 0; bi < BIRD_BOXES.length; bi++) {
+    const box = BIRD_BOXES[bi];
+    for (let y = box.y0; y <= box.y1; y++) {
+      for (let x = box.x0; x <= box.x1; x++) {
+        if (!isBirdC(IDX[y * W + x])) continue;
+        let l = x - 1;
+        while (l >= box.x0 - 1 && isBirdC(IDX[y * W + l])) l--;
+        let r = x + 1;
+        while (r <= box.x1 + 1 && isBirdC(IDX[y * W + r])) r++;
+        const k = (x - l) / (r - l);
+        BIRD_BAKED.push({
+          x: x,
+          y: y,
+          l: l,
+          r: r,
+          k: k,
+          fb: mixHex(PAL_HEX[IDX[y * W + l]], PAL_HEX[IDX[y * W + r]], k),
+        });
+      }
+    }
+  }
+  /* poses de aleteo 9×7 (arriba, media, abajo) y paleta de cada ave */
+  const BIRD_PAL_A = {
+    K: '#2f2924', D: '#392f26', G: '#556a5d', H: '#748b7a',
+    L: '#a2b89d', O: '#bd8c5d', R: '#a75c40', T: '#495143',
+  };
+  const BIRD_PAL_B = {
+    K: '#20323a', D: '#2e3e3c', G: '#405d5d', H: '#597365',
+    L: '#91a27d', O: '#d7c68b', R: '#bbc191', T: '#334849',
+  };
+  function birdPose(rows, pal) {
+    const out = [];
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j];
+      for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (ch === '.') continue;
+        out.push({ dx: i - 4, dy: j - 3, c: pal[ch] });
+      }
+    }
+    return out;
+  }
+  function birdPoses(mats, pal) {
+    return [birdPose(mats[0], pal), birdPose(mats[1], pal), birdPose(mats[2], pal)];
+  }
+  const BIRD_A_MATS = [
+    ['L.......L', 'LH.....HL', '.HG...GH.', '..HGGGH..', '..KGGGK..', '...OOO...', '....R....'],
+    ['.........', '.........', '.........', 'LHGTTTGHL', '..KGGGK..', '...OOO...', '....R....'],
+    ['.........', '.........', '..KGGGK..', '..KGGGK..', '...OOO...', '.HG...GH.', 'L.......L'],
+  ];
+  const BIRD_B_MATS = [
+    ['L.......L', '.HL...LH.', '..HG.GH..', '..KGGGK..', '...GGG...', '...OOO...', '....T....'],
+    ['.........', '.........', '.........', 'LHTGGGTHL', '..KGGGK..', '...OOO...', '....T....'],
+    ['.........', '.........', '..KGGGK..', '..KGGGK..', '...OOO...', '..HG.GH..', 'L.......L'],
+  ];
+  /* trayectorias elípticas por el cielo abierto del claro: A arriba y B
+     abajo, en sentidos opuestos para no cruzarse; aleteo ~4 Hz (4 poses) */
+  const BIRDS = [
+    { cx: 280.5, cy: 46, rx: 13.5, ry: 6.5, w: 1.4, ph: 0.6, flap: 0, poses: birdPoses(BIRD_A_MATS, BIRD_PAL_A) },
+    { cx: 278, cy: 70, rx: 11, ry: 5.5, w: -1.6, ph: 2.2, flap: 2, poses: birdPoses(BIRD_B_MATS, BIRD_PAL_B) },
+  ];
+  function eraseBakedBirds(ctx, M) {
+    let img = null;
+    if (typeof ctx.getImageData === 'function') {
+      try {
+        img = ctx.getImageData(BIRD_SAMPLE.x, BIRD_SAMPLE.y, BIRD_SAMPLE.w, BIRD_SAMPLE.h);
+      } catch (e) {
+        img = null;
+      }
+    }
+    const data = img && img.data;
+    const ok =
+      !!data &&
+      data.length >= BIRD_SAMPLE.w * BIRD_SAMPLE.h * 4 &&
+      (data[3] > 0 || data[(BIRD_SAMPLE.w - 1) * 4 + 3] > 0);
+    for (let i = 0; i < BIRD_BAKED.length; i++) {
+      const p = BIRD_BAKED[i];
+      if (ok) {
+        const sy = p.y - BIRD_SAMPLE.y;
+        const a = (sy * BIRD_SAMPLE.w + (p.l - BIRD_SAMPLE.x)) * 4;
+        const b = (sy * BIRD_SAMPLE.w + (p.r - BIRD_SAMPLE.x)) * 4;
+        const k = p.k;
+        const r = Math.round(data[a] + (data[b] - data[a]) * k);
+        const g = Math.round(data[a + 1] + (data[b + 1] - data[a + 1]) * k);
+        const bl = Math.round(data[a + 2] + (data[b + 2] - data[a + 2]) * k);
+        ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + bl + ')';
+      } else {
+        ctx.fillStyle = M(p.fb);
+      }
+      ctx.fillRect(p.x, p.y, 1, 1);
+    }
+  }
   /* ciervo: sólo gestos aditivos sobre la pose base (nunca mueven patas,
      lomo ni hocico): puntas de oreja y punta de cola */
   const DEER_EAR_TIPS = [{ x: 164, y: 112, c: '#603f30' }, { x: 166, y: 112, c: '#603f30' }];
@@ -629,24 +740,24 @@
       ctx.globalAlpha = 1;
     }
 
-    // 6) pájaros del claro: los dos sprites horneados de la base se mecen
-    // con una deriva suave (sin tapar la base ni redibujar siluetas ajenas).
+    // 6) pájaros del claro: se borran las dos siluetas horneadas de la base
+    // y se dibujan dos aves que aletean y recorren el cielo en elipses
+    // opuestas, sin cruzarse ni salir del hueco despejado.
     if (!still && day > 0.45 && rain < 0.5 && fog < 0.55) {
       ctx.globalAlpha = 1;
-      for (let i = 0; i < BIRD_SPRITES.length; i++) {
-        const b = BIRD_SPRITES[i];
-        const bx = Math.round(Math.sin(tm * b.frx + b.fx) * b.ax);
-        const by = Math.round(Math.sin(tm * b.fry + b.fy) * b.ay);
-        if (bx === 0 && by === 0) continue;
-        for (let j = 0; j < b.px.length; j++) {
-          const p = b.px[j];
-          ctx.fillStyle = M(p.bg);
-          ctx.fillRect(p.x, p.y, 1, 1);
-        }
-        for (let j = 0; j < b.px.length; j++) {
-          const p = b.px[j];
+      ctx.globalCompositeOperation = 'source-over';
+      eraseBakedBirds(ctx, M);
+      for (let i = 0; i < BIRDS.length; i++) {
+        const b = BIRDS[i];
+        const th = tm * b.w + b.ph;
+        const bx = Math.round(b.cx + Math.cos(th) * b.rx) - 4;
+        const by = Math.round(b.cy + Math.sin(th) * b.ry) - 3;
+        const st = ((Math.floor(tm * 16 + b.flap) % 4) + 4) % 4;
+        const pose = b.poses[st === 0 ? 0 : st === 2 ? 2 : 1];
+        for (let j = 0; j < pose.length; j++) {
+          const p = pose[j];
           ctx.fillStyle = M(p.c);
-          ctx.fillRect(p.x + bx, p.y + by, 1, 1);
+          ctx.fillRect(bx + p.dx, by + p.dy, 1, 1);
         }
       }
     }
