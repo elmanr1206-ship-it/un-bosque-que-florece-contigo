@@ -1222,19 +1222,20 @@
     ctx.globalAlpha = Math.min(1, a);
     const sx = Math.round(snail.x);
     const sy = Math.round(snail.y);
-    // hoja grande de la ribera
+    // hoja grande de la ribera, mecida por el aire
+    const leafShift = Math.round(Math.sin(t * 0.85) * 0.9);
     ctx.fillStyle = tone('#35744a', state, snap);
     for (let k = -8; k <= 8; k++) {
       const h = Math.round(2.7 * Math.sqrt(Math.max(0, 1 - (k / 8.6) * (k / 8.6))));
-      ctx.fillRect(sx + k, sy - h + 1, 1, Math.max(1, h * 2 - 1));
+      ctx.fillRect(sx + k + leafShift, sy - h + 1, 1, Math.max(1, h * 2 - 1));
     }
     ctx.fillStyle = tone('#559458', state, snap);
-    ctx.fillRect(sx - 7, sy, 15, 1);
-    ctx.fillRect(sx - 4, sy - 1, 8, 1);
+    ctx.fillRect(sx - 7 + leafShift, sy, 15, 1);
+    ctx.fillRect(sx - 4 + leafShift, sy - 1, 8, 1);
     ctx.fillStyle = tone('#2b6040', state, snap);
-    ctx.fillRect(sx + 7, sy - 1, 2, 1);
+    ctx.fillRect(sx + 7 + leafShift, sy - 1, 2, 1);
     ctx.fillStyle = tone('#6caa60', state, snap);
-    ctx.fillRect(sx - 6, sy - 2, 4, 1);
+    ctx.fillRect(sx - 6 + leafShift, sy - 2, 4, 1);
     // cuerpo (se retrae)
     const hb = clamp01(1 - snail.hide);
     if (hb > 0.03) {
