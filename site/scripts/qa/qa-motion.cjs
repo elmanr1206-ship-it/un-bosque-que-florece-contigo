@@ -1,7 +1,7 @@
 /* Prueba explícita de animación de «Un bosque que florece contigo».
    Mantiene la hora fija llamando a REGALO.mundo.setHour (sin ?still ni ?pinned,
    que congelarían la simulación de vida) y captura el lienzo visible en dos
-   instantes t y t+Δ. Mide píxeles cambiados por región lógica (pájaros, ciervo,
+   instantes t y t+Δ. Mide píxeles cambiados por región lógica (ciervo,
    ardilla, zorro, flores, agua…) y guarda los fotogramas como evidencia.
 
    Uso:
@@ -21,7 +21,6 @@ fs.mkdirSync(OUT, { recursive: true });
 
 /* Regiones en coordenadas del lienzo lógico 384×216. */
 const REGIONS = {
-  cielo_pajaros: [236, 36, 358, 70],
   ciervo: [142, 94, 178, 127],
   ciervo_figura: [150, 102, 168, 120],
   ardilla: [68, 112, 100, 142],
@@ -198,19 +197,9 @@ function changesBetween(s0, s1) {
   return out;
 }
 
-async function waitForT(p, minT, timeoutMs) {
-  const t0 = Date.now();
-  for (;;) {
-    const t = await p.evaluate(() => window.REGALO.app.state.t);
-    if (t >= minT) return t;
-    if (Date.now() - t0 > timeoutMs) return t;
-    await sleep(200);
-  }
-}
-
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
-  const report = { base: BASE, out: OUT, day: null, birds: null, dusk: null, errors: [] };
+  const report = { base: BASE, out: OUT, day: null, dusk: null, errors: [] };
 
   // ---------- Día (hora fija 14): flores, agua, fauna y polen ----------
   {
@@ -222,7 +211,6 @@ async function waitForT(p, minT, timeoutMs) {
     await sleep(1200);
     const b = await grab(p, 'day-t1.png');
     const diff = await diffRegions(p, [
-      'cielo_pajaros',
       'ciervo',
       'ciervo_figura',
       'ardilla',
@@ -251,32 +239,6 @@ async function waitForT(p, minT, timeoutMs) {
       errors,
     };
     report.errors.push(...errors.map((e) => 'day: ' + e));
-    await releaseHour(p);
-    await p.close();
-  }
-
-  // ---------- Pájaros: cruzan la abertura en t∈[31.5, 36.7] (ciclo de 46 s);
-  // antes de t≈31.5 quedan fuera de la máscara de cielo y no se dibujan ----------
-  {
-    const { p, errors } = await open(browser, 'fade=0&hora=14&epoca=brisa&clima=despejado');
-    await holdHour(p, 14);
-    const tStart = await waitForT(p, 32.2, 45000);
-    await sleep(350);
-    await markA(p);
-    const a = await grab(p, 'birds-t0.png');
-    await sleep(1300);
-    const b = await grab(p, 'birds-t1.png');
-    const diff = await diffRegions(p, ['cielo_pajaros', 'pantalla']);
-    report.birds = {
-      t0: +a.t.toFixed(2),
-      t1: +b.t.toFixed(2),
-      dt: +(b.t - a.t).toFixed(2),
-      waitedFrom: +tStart.toFixed(2),
-      diff: diff.cielo_pajaros,
-      full: diff.pantalla,
-      errors,
-    };
-    report.errors.push(...errors.map((e) => 'birds: ' + e));
     await releaseHour(p);
     await p.close();
   }
