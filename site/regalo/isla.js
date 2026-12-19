@@ -1031,7 +1031,7 @@
         c.fillRect(sx - 1, sy - 1, 3, 3);
         c.fillStyle = pal.barkLit;
         c.fillRect(84, 20, 1, 12);
-        const temp = pixelText('24°C', pal.cream);
+        const temp = pixelText(Math.round(snap.temperature) + '°C', pal.cream);
         c.imageSmoothingEnabled = false;
         c.drawImage(temp.canvas, 89, 20);
         c.fillStyle = pal.barkLit;
