@@ -193,6 +193,9 @@
     moveT: -9,
   };
   let waveTimer = 170;
+  let pollenT = 0.25;
+  let leafT = 0.9;
+  let rippleT = 1.1;
   let react = 0;
   let ferns = [];
   let flowers = [];
@@ -285,10 +288,15 @@
     for (let i = 0; i < FALL_N; i++) fallers.push({ on: false, x: 0, y: 0, vy: 0, sway: 0, ph: 0, rot: 0, age: 0, kind: 0, big: false });
     for (let i = 0; i < 2; i++) {
       const y = 138 + i * 42;
-      fish.push({ x: 0, y, tx: 0, ty: y, sp: 14 + i * 6, spd: 1, dart: 0, ph: i * 2.1, s: i === 0 ? 1 : -1 });
+      const tr = [];
+      for (let k = 0; k < 6; k++) tr.push({ x: 0, y: 0, age: 1 });
+      fish.push({ x: 0, y, tx: 0, ty: y, sp: 14 + i * 6, spd: 1, dart: 0, ph: i * 2.1, s: i === 0 ? 1 : -1, tr, trT: 0, trI: 0 });
       fish[i].x = geo.SCX[y | 0];
       fish[i].tx = fish[i].x;
     }
+    pollenT = 0.25;
+    leafT = 0.9;
+    rippleT = 1.1;
 
     /* helechos (ubicaciones fijas sobre las riberas) */
     ferns = [
@@ -604,6 +612,11 @@
 
   /* ---------- update ---------- */
   function update(dt, t, snap, audioLevel) {
+    if (snap.speed === 0) {
+      /* movimiento reducido: tiempo congelado, sin avance de simulación */
+      dt = 0;
+      t = 4.2;
+    }
     ptr.t = t;
     const night = snap.night;
     const rainAmt = snap.rain;
@@ -657,7 +670,7 @@
     for (const f of fallers) {
       if (!f.on) continue;
       f.age += dt;
-      f.y += f.vy * dt;
+      f.y += (f.vy + Math.sin(t * 2.4 + f.ph) * 3.5) * dt;
       f.x += (Math.sin(t * f.sway + f.ph) * 9 + (wind - 1) * 7) * dt;
       if (f.y > H + 2 || f.x < -6 || f.x > W + 6) {
         if (inWater(f.x, H - 4)) ring(clamp(f.x, 0, W - 1), H - 4, 4, 0.6, false);
@@ -694,15 +707,31 @@
       const hw = Math.max(2, geo.SHW[yi] - 5);
       const cx = geo.SCX[yi];
       f.x = clamp(f.x, cx - hw, cx + hw);
+      // estela: la posición queda un instante atrás mientras el pez nada
+      if (dt > 0) {
+        for (const q of f.tr) q.age = Math.min(1, q.age + dt * (f.dart > 0 ? 2.4 : 1.5));
+        f.trT -= dt;
+        if (f.trT <= 0) {
+          f.trT = f.dart > 0 ? 0.08 : 0.28;
+          f.trI = (f.trI + 1) % f.tr.length;
+          const q = f.tr[f.trI];
+          q.x = f.x;
+          q.y = f.y;
+          q.age = 0;
+        }
+      }
     }
 
-    // flores
+    // flores: se abren de día, se cierran de noche y se mecen con el viento
     for (const fl of flowers) {
       const near = ptr.inside && Math.hypot(ptr.x - fl.x, ptr.y - fl.y) < 18;
-      const bloom = W8.remanso * 0.85;
-      fl.target = near ? 1 : bloom;
-      fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
-      fl.sway = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2);
+      const daylight = clamp01((0.64 - night) / 0.3);
+      const dayOpen = daylight * (0.66 + 0.16 * Math.sin(t * 0.55 + fl.ph));
+      const bloom = dayOpen + W8.remanso * 0.42;
+      fl.target = near ? 1 : clamp01(bloom);
+      if (dt <= 0) fl.open = fl.target;
+      else fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
+      fl.sway = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2) + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind;
     }
 
     // rana
@@ -723,12 +752,16 @@
       if (sh.puff > 0) sh.puff = Math.max(0, sh.puff - dt * 2.4);
     }
 
-    // caracol: se esconde si te acercas
+    // caracol: se esconde si te acercas y se desliza muy despacio en reposo
     const sNear = ptr.inside && Math.hypot(ptr.x - snail.x, ptr.y - (snail.y - 4)) < 22;
     snail.target = sNear ? 1 : 0;
     snail.hide += (snail.target - snail.hide) * Math.min(1, dt * 5);
-    if (snail.hide > 0.92 && snail.x < snail.homeX + 14) snail.x += 0.8 * dt;
-    else if (snail.hide < 0.15 && snail.x > snail.homeX) snail.x -= 0.25 * dt;
+    if (snail.hide > 0.92) {
+      snail.x = Math.min(snail.homeX + 16, snail.x + 0.8 * dt);
+    } else if (snail.hide < 0.15) {
+      const restX = snail.homeX + Math.sin(t * 0.33) * 1.8;
+      snail.x += (restX - snail.x) * Math.min(1, dt * 2.2);
+    }
 
     // mariposa morpho azul: visita flores abiertas de día
     const canM = night < 0.3 && W8.remanso + W8.brisa > 0.35;
@@ -812,14 +845,16 @@
       hum.y = hum.sy;
     }
 
-    // zorro al atardecer si hay calma
+    // zorro al atardecer si hay calma: trote con pausas para olisquear
     const h = snap.hour;
     const dusk = h > 17.7 && h < 19.7 && night > 0.02 && night < 0.95;
     const calm = rainAmt < 0.04 && fog < 0.4 && wind < 1.35;
     if (!dusk) fox.done = false;
     if (fox.active) {
       fox.t += dt;
-      fox.x += fox.dir * 14 * dt;
+      const sniff = fox.t % 3.2 < 0.7;
+      const stride = 0.5 + 0.5 * Math.sin(fox.t * 9);
+      fox.x += fox.dir * (sniff ? 0 : 12 + 9 * stride) * dt;
       if (fox.t > 8.5) fox.active = false;
     } else if (dusk && calm && !fox.done) {
       fox.idle += dt;
@@ -914,6 +949,39 @@
       ring(ptr.x, ptr.y, 5 + rnd() * 3, 0.8, false);
     }
 
+    // pétalos sueltos de las flores abiertas (día)
+    if (dt > 0 && flowers.length && night < 0.5 && rnd() < dt * 0.22) {
+      const fl = flowers[(rnd() * flowers.length) | 0];
+      if (fl.open > 0.45) fall(fl.x + fl.sway * 2.6, fl.y - 8 * fl.sc, 1, false);
+    }
+
+    // vida ambiental continua: polen/motas, hojas que caen y ondas del arroyo
+    if (dt > 0) {
+      pollenT -= dt;
+      if (pollenT <= 0) {
+        pollenT = 0.35 + rnd() * 0.55;
+        if (night < 0.55 && flowers.length) {
+          const fl = flowers[(rnd() * flowers.length) | 0];
+          spore(fl.x + (rnd() * 12 - 6), fl.y - 8 * fl.sc - rnd() * 5, (rnd() - 0.5) * 5, -1.5 - rnd() * 2.4, 2.4 + rnd() * 1.8, 0);
+        } else {
+          const lc = anclas.luciernagas;
+          spore(lc.centro[0] + (rnd() * 2 - 1) * lc.radio, lc.centro[1] + (rnd() * 2 - 1) * lc.radio * 0.45, 0, -1.2, 1.6, 1);
+        }
+      }
+      leafT -= dt;
+      if (leafT <= 0) {
+        leafT = 1.6 + rnd() * 3.2;
+        fall(20 + rnd() * (W - 40), 10 + rnd() * 42, rnd() < 0.55 ? 1 : 0, rnd() < 0.22);
+      }
+      rippleT -= dt;
+      if (rippleT <= 0) {
+        rippleT = 1.3 + rnd() * 2.2;
+        const wy = 132 + rnd() * 78;
+        const wx = waterX(wy, rnd() * 1.2 - 0.6);
+        ring(wx, wy, 3 + rnd() * 3, 1.2 + rnd() * 0.6, false);
+      }
+    }
+
     // oleada de pétalos cada varios minutos
     waveTimer -= dt;
     if (waveTimer <= 0) {
@@ -937,7 +1005,8 @@
     for (let j = 0; j < n; j++) {
       const dir = j === 0 ? -1 : j === 1 ? 1 : j === 2 ? -0.62 : 0.62;
       const len = Math.max(4, Math.round(f.len * f.sc * (j < 2 ? 1 : 0.72)));
-      const sway = Math.sin(t * 1.15 + f.ph + j * 0.7) * (1.2 + (wind - 1) * 2.2);
+      const sway = Math.sin(t * 1.15 + f.ph + j * 0.7) * (1.2 + (wind - 1) * 2.2) +
+        Math.sin(t * 2.3 + f.ph * 1.4 + j) * (0.35 + (wind - 1) * 0.8);
       for (let k = 0; k <= len; k++) {
         const u = k / len;
         const px = Math.round(f.x + dir * (u * len * 0.86 + sway * u * u * 0.55));
@@ -968,8 +1037,8 @@
     const sc = fl.sc;
     const baseX = Math.round(fl.x);
     const baseY = Math.round(fl.y);
-    const hx = Math.round(fl.x + fl.sway * 2.4);
-    const hy = Math.round(fl.y - 8 * sc);
+    const hx = Math.round(fl.x + fl.sway * 3.1 + Math.sin(t * 1.6 + fl.ph) * 0.5);
+    const hy = Math.round(fl.y - 8 * sc + Math.sin(t * 1.15 + fl.ph) * 0.4);
     // tallo curvo
     ctx.fillStyle = tone('#2f6a44', state, snap);
     for (let k = 0; k <= 8; k++) {
@@ -1075,39 +1144,62 @@
     }
   }
 
-  function drawShroomCluster(ctx, sh, snap, state, night) {
+  function drawShroomCluster(ctx, sh, t, snap, state, night) {
+    const isStar = sh.kind === 2;
+    const bob = Math.round(Math.sin(t * 1.7 + sh.ph) * 0.35);
     for (let k = 0; k < sh.offs.length; k++) {
       const off = sh.offs[k];
       const sz = off[2];
       const x = Math.round(sh.x + off[0]);
-      const y = Math.round(sh.y + off[1] - (sh.puff > 0.4 && k === 0 ? 1 : 0));
+      const y = Math.round(sh.y + off[1] + bob - (sh.puff > 0.4 && k === 0 ? 1 : 0));
       const stemH = Math.max(1, Math.round(3 * sz));
       const cw = Math.max(3, Math.round(5 * sz)) | 1;
-      // halo tramado de seta luminosa
+      // halo tramado de seta luminosa / estrella
       if (sh.kind === 1 && night > 0.25) {
+        const pulse = night * (0.18 + 0.07 * Math.sin(t * 2.2 + sh.ph));
         for (let dy = -6; dy <= 2; dy++) {
           for (let dx = -5; dx <= 5; dx++) {
             const d = Math.sqrt(dx * dx + dy * dy * 1.3);
             if (d > 5.2) continue;
-            if (bay(x + dx, y - stemH + dy) > night * 0.22 * (1 - d / 5.6)) continue;
+            if (bay(x + dx, y - stemH + dy) > pulse * (1 - d / 5.6)) continue;
             ctx.fillStyle = tone('#568e84', state, snap);
             ctx.fillRect(x + dx, y - stemH + dy, 1, 1);
           }
         }
+      } else if (isStar) {
+        const pulse = 0.2 + 0.1 * Math.sin(t * 2.6 + sh.ph) + sh.puff * 0.18;
+        for (let dy = -7; dy <= 2; dy++) {
+          for (let dx = -6; dx <= 6; dx++) {
+            const d = Math.sqrt(dx * dx + dy * dy * 1.15);
+            if (d > 5.6) continue;
+            if (bay(x + dx, y - stemH + dy) > pulse * (1 - d / 6)) continue;
+            ctx.fillStyle = tone(d < 2.4 ? '#f2e2a4' : '#b99c58', state, snap);
+            ctx.fillRect(x + dx, y - stemH + dy, 1, 1);
+          }
+        }
       }
-      ctx.fillStyle = tone(sh.kind === 1 ? '#a6bab2' : '#d6cbb4', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#a6bab2' : isStar ? '#d8c896' : '#d6cbb4', state, snap);
       ctx.fillRect(x, y - stemH, 1, stemH);
       // sombrero
       const cy = y - stemH;
-      ctx.fillStyle = tone(sh.kind === 1 ? '#558e88' : '#a85a48', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#558e88' : isStar ? '#c79c4c' : '#a85a48', state, snap);
       ctx.fillRect(x - ((cw >> 1) - 1), cy - 2, cw - 2, 1);
       ctx.fillRect(x - (cw >> 1), cy - 1, cw, 1);
-      ctx.fillStyle = tone(sh.kind === 1 ? '#9ac4b8' : '#c47e66', state, snap);
+      ctx.fillStyle = tone(sh.kind === 1 ? '#9ac4b8' : isStar ? '#f0dc98' : '#c47e66', state, snap);
       ctx.fillRect(x - 1, cy - 2, 2, 1);
-      if (sh.kind === 0 && sz > 0.85) {
-        ctx.fillStyle = tone('#e4dac4', state, snap);
+      if ((sh.kind === 0 || isStar) && sz > 0.85) {
+        ctx.fillStyle = tone(isStar ? '#fff3c2' : '#e4dac4', state, snap);
         ctx.fillRect(x - 2, cy - 1, 1, 1);
         ctx.fillRect(x + 2, cy - 1, 1, 1);
+      }
+    }
+    if (isStar) {
+      ctx.fillStyle = tone('#fff6cc', state, snap);
+      for (let q = 0; q < 4; q++) {
+        const a = t * 0.9 + q * (TAU / 4);
+        const px = Math.round(sh.x + Math.cos(a) * 7);
+        const py = Math.round(sh.y - 5 + Math.sin(a) * 3.4);
+        if (bay(px & 255, py & 255) < 0.5 + 0.3 * Math.sin(t * 3 + q)) ctx.fillRect(px, py, 1, 1);
       }
     }
     if (sh.puff > 0.05) {
@@ -1130,38 +1222,51 @@
     ctx.globalAlpha = Math.min(1, a);
     const sx = Math.round(snail.x);
     const sy = Math.round(snail.y);
-    // hoja grande de la ribera
+    // hoja grande de la ribera, mecida por el aire
+    const leafShift = Math.round(Math.sin(t * 0.85) * 0.9);
     ctx.fillStyle = tone('#35744a', state, snap);
     for (let k = -8; k <= 8; k++) {
       const h = Math.round(2.7 * Math.sqrt(Math.max(0, 1 - (k / 8.6) * (k / 8.6))));
-      ctx.fillRect(sx + k, sy - h + 1, 1, Math.max(1, h * 2 - 1));
+      ctx.fillRect(sx + k + leafShift, sy - h + 1, 1, Math.max(1, h * 2 - 1));
     }
     ctx.fillStyle = tone('#559458', state, snap);
-    ctx.fillRect(sx - 7, sy, 15, 1);
-    ctx.fillRect(sx - 4, sy - 1, 8, 1);
+    ctx.fillRect(sx - 7 + leafShift, sy, 15, 1);
+    ctx.fillRect(sx - 4 + leafShift, sy - 1, 8, 1);
     ctx.fillStyle = tone('#2b6040', state, snap);
-    ctx.fillRect(sx + 7, sy - 1, 2, 1);
+    ctx.fillRect(sx + 7 + leafShift, sy - 1, 2, 1);
     ctx.fillStyle = tone('#6caa60', state, snap);
-    ctx.fillRect(sx - 6, sy - 2, 4, 1);
+    ctx.fillRect(sx - 6 + leafShift, sy - 2, 4, 1);
     // cuerpo (se retrae)
     const hb = clamp01(1 - snail.hide);
     if (hb > 0.03) {
       ctx.globalAlpha = Math.min(1, a) * hb;
-      const crawl = Math.round(Math.sin(t * 2.1) * 0.6);
+      const crawl = Math.round(Math.sin(t * 2.6) * 0.8);
+      const wave = Math.sin(t * 4.2) > 0 ? 1 : 0;
       ctx.fillStyle = tone('#c8b996', state, snap);
       ctx.fillRect(sx - 5 + crawl, sy - 3, 6, 1);
-      ctx.fillRect(sx - 7 + crawl, sy - 2, 2, 1);
+      ctx.fillRect(sx - 7 + crawl, sy - 2, 2 + wave, 1);
       ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
-      ctx.fillRect(sx - 7 + crawl, sy - 6, 1, 2);
-      ctx.fillRect(sx - 5 + crawl, sy - 6, 1, 2);
-      ctx.fillStyle = tone('#8e7a54', state, snap);
-      ctx.fillRect(sx - 7 + crawl, sy - 7, 1, 1);
-      ctx.fillRect(sx - 5 + crawl, sy - 7, 1, 1);
+      ctx.fillRect(sx - 4 + crawl, sy - 2, 3, 1);
+      // tentáculos: antenas que ondulan y se recogen al esconderse
+      const tl = Math.max(0, Math.round(2 * (1 - clamp01(snail.hide * 1.3))));
+      if (tl > 0) {
+        ctx.fillRect(sx - 7 + crawl, sy - 5, 1, 1);
+        ctx.fillRect(sx - 5 + crawl, sy - 5, 1, 1);
+        if (tl > 1) {
+          const w1 = Math.round(Math.sin(t * 2.4) * 1.2);
+          const w2 = Math.round(Math.sin(t * 2.4 + 1.7) * 1.2);
+          ctx.fillRect(sx - 7 + crawl + w1, sy - 6, 1, 1);
+          ctx.fillRect(sx - 5 + crawl + w2, sy - 6, 1, 1);
+          ctx.fillStyle = tone('#8e7a54', state, snap);
+          ctx.fillRect(sx - 7 + crawl + w1, sy - 7, 1, 1);
+          ctx.fillRect(sx - 5 + crawl + w2, sy - 7, 1, 1);
+        }
+      }
       ctx.globalAlpha = Math.min(1, a);
     }
     // concha
     const bx = sx - 1;
-    const by = sy - 6 + Math.round(snail.hide * 1.2);
+    const by = sy - 6 + Math.round(snail.hide * 1.2 + Math.sin(t * 1.6) * 0.4);
     ctx.fillStyle = tone('#a47a4c', state, snap);
     ctx.fillRect(bx, by - 2, 3, 1);
     ctx.fillRect(bx - 1, by - 1, 5, 3);
@@ -1177,28 +1282,46 @@
 
   function drawFrog(ctx, x, y, stretch, t, snap, state) {
     const hop = stretch > 0.05;
-    const legs = hop ? 0 : Math.sin(t * 1.3) > 0.6 ? 1 : 0;
-    // cuerpo
+    const breath = hop ? 0 : Math.max(0, Math.sin(t * 2.6));
+    const gulp = hop ? 0 : Math.max(0, Math.sin(t * 3.3 + 0.8));
+    const blink = !hop && Math.sin(t * 1.9 + 0.6) > 0.985;
+    const legs = hop ? 0 : Math.sin(t * 2.8) > 0.55 ? 1 : 0;
+    // cuerpo (respira: se ensancha un píxel al inspirar)
     ctx.fillStyle = tone('#5e9050', state, snap);
     ctx.fillRect(x - 3, y - 3, 6, 3);
     ctx.fillRect(x - 2, y - 4, 4, 1);
-    // ojos saltones
+    if (breath > 0.55) {
+      ctx.fillRect(x - 4, y - 2, 1, 1);
+      ctx.fillRect(x + 3, y - 2, 1, 1);
+    }
+    // ojos saltones (parpadean)
     ctx.fillRect(x - 4, y - 5, 2, 2);
     ctx.fillRect(x + 2, y - 5, 2, 2);
-    ctx.fillStyle = tone('#d9e2bc', state, snap);
-    ctx.fillRect(x - 4, y - 5, 1, 1);
-    ctx.fillRect(x + 3, y - 5, 1, 1);
-    ctx.fillStyle = tone('#141c14', state, snap);
-    ctx.fillRect(x - 3, y - 5, 1, 1);
-    ctx.fillRect(x + 2, y - 5, 1, 1);
+    if (blink) {
+      ctx.fillStyle = tone('#3a6640', state, snap);
+      ctx.fillRect(x - 4, y - 5, 2, 1);
+      ctx.fillRect(x + 2, y - 5, 2, 1);
+    } else {
+      ctx.fillStyle = tone('#d9e2bc', state, snap);
+      ctx.fillRect(x - 4, y - 5, 1, 1);
+      ctx.fillRect(x + 3, y - 5, 1, 1);
+      ctx.fillStyle = tone('#141c14', state, snap);
+      ctx.fillRect(x - 3, y - 5, 1, 1);
+      ctx.fillRect(x + 2, y - 5, 1, 1);
+    }
     // lomo y manchas
     ctx.fillStyle = tone('#40744a', state, snap);
     ctx.fillRect(x - 1, y - 4, 2, 1);
     ctx.fillRect(x - 2, y - 3, 1, 1);
     ctx.fillRect(x + 2, y - 3, 1, 1);
-    // vientre
+    // vientre y saco gular que late
     ctx.fillStyle = tone('#c4cfa6', state, snap);
     ctx.fillRect(x - 2, y - 1, 4, 1);
+    if (gulp > 0.5) {
+      ctx.fillStyle = tone('#d9e2bc', state, snap);
+      ctx.fillRect(x - 1, y - 1, 2, 1);
+      if (gulp > 0.82) ctx.fillRect(x, y - 2, 1, 1);
+    }
     // patas
     ctx.fillStyle = tone('#4c7f52', state, snap);
     if (hop) {
@@ -1214,40 +1337,73 @@
     }
   }
 
-  function drawFox(ctx, x, y, dir, t, state, snap) {
+  function drawFox(ctx, x, y, dir, ft, state, snap) {
     const col = (c) => tone(c, state, snap);
-    const step = Math.sin(t * 10) > 0 ? 1 : 0;
+    const cyc = ft % 3.2;
+    const sniff = ft > 0.05 && cyc < 0.7;
+    const stride = Math.sin(ft * 9);
+    const step = sniff ? 0 : stride > 0 ? 1 : -1;
+    const bob = sniff ? 0 : Math.sin(ft * 18) > 0 ? -1 : 0;
+    const tw = Math.round(Math.sin(ft * 5.2) * 1.3);
+    const tailLift = sniff ? 0 : stride > 0 ? -1 : 0;
     const R = (dx, yy, w, h, c) => {
       const px = dir > 0 ? x + dx : x - dx - w + 1;
       ctx.fillStyle = col(c);
-      ctx.fillRect(px, yy, w, h);
+      ctx.fillRect(px, yy + bob, w, h);
     };
-    // cola con punta blanca
-    R(-9, y - 7, 2, 2, '#e8dcc8');
-    R(-8, y - 6, 2, 2, '#a86244');
-    R(-6, y - 5, 2, 2, '#b46c46');
-    // patas
-    R(-4 - step, y, 1, 3, '#3a241c');
-    R(-2 + step, y, 1, 3, '#3a241c');
-    R(1 - step, y, 1, 3, '#3a241c');
-    R(3 + step, y, 1, 3, '#3a241c');
+    // cola con punta blanca: se mece al trotar
+    R(-9 + tw, y - 7 + tailLift, 2, 2, '#e8dcc8');
+    R(-8 + tw, y - 6 + tailLift, 2, 2, '#a86244');
+    R(-6 + (tw >> 1), y - 5, 2, 2, '#b46c46');
+    // patas: trote alterno; en la pausa quedan plantadas
+    if (sniff) {
+      R(-4, y, 1, 3, '#3a241c');
+      R(-2, y, 1, 3, '#3a241c');
+      R(1, y, 1, 3, '#3a241c');
+      R(3, y, 1, 3, '#3a241c');
+    } else {
+      R(-4 - step, y, 1, 3, '#3a241c');
+      R(-2 + step, y, 1, 3, '#3a241c');
+      R(1 - step, y, 1, 3, '#3a241c');
+      R(3 + step, y, 1, 3, '#3a241c');
+    }
     // cuerpo
     R(-5, y - 4, 10, 4, '#b46c46');
     R(-4, y - 5, 7, 1, '#a86244');
     R(-3, y - 1, 5, 1, '#e2cfb0');
-    // cabeza
-    R(4, y - 7, 4, 4, '#b46c46');
-    R(4, y - 9, 1, 2, '#8a5438');
-    R(7, y - 9, 1, 2, '#8a5438');
-    R(4, y - 8, 1, 1, '#3a241c');
-    R(8, y - 5, 2, 2, '#c07c56');
-    R(9, y - 5, 1, 1, '#221814');
-    R(6, y - 4, 2, 1, '#e8dcc8');
-    R(6, y - 6, 1, 1, '#221814');
+    // cabeza: baja a olisquear en la pausa
+    const hdip = sniff ? 1 + (Math.sin(ft * 13) > 0 ? 1 : 0) : 0;
+    const hy = y + bob + hdip;
+    const RH = (dx, yy, w, h, c) => {
+      const px = dir > 0 ? x + dx : x - dx - w + 1;
+      ctx.fillStyle = col(c);
+      ctx.fillRect(px, hy + yy, w, h);
+    };
+    RH(4, -7, 4, 4, '#b46c46');
+    // orejas (una se inclina al olfatear)
+    RH(4, -9, 1, 2, '#8a5438');
+    if (sniff && Math.sin(ft * 15) > 0.2) RH(7, -8, 1, 1, '#8a5438');
+    else RH(7, -9, 1, 2, '#8a5438');
+    RH(4, -8, 1, 1, '#3a241c');
+    RH(8, -5, 2, 2, '#c07c56');
+    RH(9, -5, 1, 1, '#221814');
+    RH(6, -4, 2, 1, '#e8dcc8');
+    RH(6, -6, 1, 1, '#221814');
+    // olfateo: motas tenues frente al hocico
+    if (sniff) {
+      const nx = dir > 0 ? x + 11 : x - 12;
+      ctx.fillStyle = col('#d9c7b2');
+      ctx.fillRect(nx, hy - 4, 1, 1);
+      if (Math.sin(ft * 14) > 0) {
+        ctx.fillRect(nx + dir, hy - 5, 1, 1);
+        ctx.fillRect(nx + dir * 2, hy - 4, 1, 1);
+      }
+    }
   }
 
   function draw(ctx, t, snap, state) {
     if (!geo || !state) return;
+    if (snap.speed === 0) t = 4.2;
     toneCache.clear();
     const night = snap.night;
     const rainAmt = snap.rain;
@@ -1321,25 +1477,66 @@
       const a = clamp01(shroomAmt * shrooms.length - si);
       if (a <= 0.03) continue;
       ctx.globalAlpha = a;
-      drawShroomCluster(ctx, shrooms[si], snap, state, night);
+      drawShroomCluster(ctx, shrooms[si], t, snap, state, night);
       ctx.globalAlpha = 1;
     }
 
-    // ---- peces bajo la superficie ----
+    // ---- destellos que corren por la superficie del arroyo ----
+    for (let i = 0; i < 7; i++) {
+      const ga = 0.16 + 0.14 * Math.sin(t * 0.85 + i * 1.7);
+      if (ga <= 0.04) continue;
+      const gy = 132 + ((i * 13 + 7) % 68);
+      const gx = Math.round(waterX(gy, Math.sin(t * 0.52 + i * 2.3) * 0.62));
+      if (!inWater(gx, gy)) continue;
+      ctx.globalAlpha = ga;
+      ctx.fillStyle = tone(i % 2 ? '#9ec8c4' : '#c8e2da', state, snap);
+      ctx.fillRect(gx, gy, 1, 1);
+      if (Math.sin(t * 1.15 + i * 1.3) > 0.25) ctx.fillRect(gx + 1, gy, 1, 1);
+      if (Math.sin(t * 0.7 + i) > 0.72) ctx.fillRect(gx - 1, gy + 1, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // ---- peces bajo la superficie: estela, cola que bate y burbujas ----
     const fishA = 0.42 + 0.35 * (W8.lluvia + W8.remanso) + 0.15 * W8.brisa;
+    // estela de nado (posiciones pasadas que se desvanecen)
+    for (const f of fish) {
+      for (const q of f.tr) {
+        if (q.age >= 1) continue;
+        const qx = Math.round(q.x);
+        const qy = Math.round(q.y + Math.sin(t * 4 + q.x * 0.4) * 0.6);
+        if (!inWater(qx, qy)) continue;
+        ctx.globalAlpha = Math.min(0.85, fishA) * (1 - q.age) * 0.48;
+        ctx.fillStyle = tone('#9ec4bc', state, snap);
+        ctx.fillRect(qx, qy, 1, 1);
+        if (q.age < 0.5) ctx.fillRect(qx - f.s, qy, 1, 1);
+      }
+    }
     ctx.globalAlpha = Math.min(0.85, fishA);
     for (const f of fish) {
       const x = Math.round(f.x);
-      const y = Math.round(f.y);
       const s = f.s;
-      const tx = s > 0 ? x - 4 : x + 2;
+      const dart = f.dart > 0;
+      const bob = Math.round(Math.sin(t * (dart ? 8 : 2.8) + f.ph) * (dart ? 0.9 : 0.5));
+      const y = Math.round(f.y) + bob;
+      const wag = Math.round(Math.sin(t * (dart ? 26 : 9) + f.ph) * (dart ? 1.7 : 0.9));
+      const tx = (s > 0 ? x - 4 : x + 2);
       ctx.fillStyle = tone('#144248', state, snap);
       ctx.fillRect(Math.min(x - 2, tx), y - 1, 4, 2);
-      ctx.fillRect(tx, y - 1, 2, 2);
+      ctx.fillRect(tx, y - 1 + wag, 2, 2);
+      if (dart) ctx.fillRect(tx - s, y - 1 + wag * 2, 1, 2);
       ctx.fillStyle = tone('#458288', state, snap);
       ctx.fillRect(x - 2, y - 1, 3, 1);
+      if (wag !== 0) ctx.fillRect(s > 0 ? x - 3 : x + 1, y, 1, 1);
       ctx.fillStyle = tone('#bfd2c8', state, snap);
       ctx.fillRect(x + (s > 0 ? 1 : -2), y - 1, 1, 1);
+      // burbujas que suben del hocico cuando escapa
+      if (dart) {
+        const bu = fract(t * 1.3 + f.ph * 0.31);
+        const hx = x + (s > 0 ? 3 : -3);
+        ctx.fillStyle = tone('#dcece2', state, snap);
+        ctx.fillRect(hx + s * (1 + Math.round(bu * 2)), y - 2 - Math.round(bu * 4), 1, 1);
+        if (bu > 0.35) ctx.fillRect(hx + s * (2 + Math.round(bu * 2)), y - 1 - Math.round(bu * 3), 1, 1);
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -1354,8 +1551,9 @@
       ctx.fillStyle = tone(r.warm ? '#e6daa8' : '#c4d8ce', state, snap);
       for (let j = 0; j < n; j++) {
         const a = (j / n) * TAU;
-        const px = Math.round(r.x + Math.cos(a) * rad);
-        const py = Math.round(r.y + Math.sin(a) * radY);
+        const wob = Math.sin(t * 1.9 + j * 0.8) * 0.35;
+        const px = Math.round(r.x + Math.cos(a) * rad + wob);
+        const py = Math.round(r.y + Math.sin(a) * radY + Math.sin(t * 2.4 + j * 0.9) * 0.35);
         if (px < 0 || px >= W || py < 0 || py >= H) continue;
         if (!inWater(px, py)) continue;
         if (bay(px, py) > fade * 0.95) continue;
@@ -1397,17 +1595,20 @@
       const fa = clamp01(fox.t / 1.1) * clamp01((8.5 - fox.t) / 1.1);
       if (fa > 0.02) {
         ctx.globalAlpha = fa;
-        drawFox(ctx, Math.round(fox.x), 138, fox.dir, t, state, snap);
+        drawFox(ctx, Math.round(fox.x), 138, fox.dir, fox.t, state, snap);
         ctx.globalAlpha = 1;
       }
     }
 
-    // ---- colibrí ----
+    // ---- colibrí: aleteo veloz, cernido y brillo de garganta ----
     if (hum.active) {
       const hx = Math.round(hum.x);
-      const hy = Math.round(hum.y);
+      const hover = hum.t < 2.4 ? 0 : Math.round(Math.sin(t * 7.5) * 0.9);
+      const hy = Math.round(hum.y) + hover;
       const bd = hum.tx >= hx ? 1 : -1;
-      const wingUp = Math.sin(t * 42) > 0;
+      const wingPhase = Math.sin(t * 46);
+      const wingUp = wingPhase > 0.15;
+      const wingMid = Math.abs(wingPhase) <= 0.15;
       // alas borrosas
       ctx.fillStyle = tone('#b4ccc6', state, snap);
       if (wingUp) {
@@ -1418,25 +1619,42 @@
         ctx.fillStyle = tone('#e2eae4', state, snap);
         ctx.fillRect(hx - 1, hy - 4, 1, 1);
         ctx.fillRect(hx + 1, hy - 4, 1, 1);
+        if (Math.sin(t * 46 + 1.1) > 0.6) {
+          ctx.fillStyle = tone('#d8ece6', state, snap);
+          ctx.fillRect(hx - 4, hy - 3, 1, 1);
+          ctx.fillRect(hx + 4, hy - 3, 1, 1);
+        }
+      } else if (wingMid) {
+        ctx.fillRect(hx - 5, hy - 2, 3, 1);
+        ctx.fillRect(hx + 3, hy - 2, 3, 1);
+        ctx.fillRect(hx - 4, hy - 1, 2, 1);
+        ctx.fillRect(hx + 3, hy - 1, 2, 1);
+        ctx.fillRect(hx - 3, hy - 3, 2, 1);
+        ctx.fillRect(hx + 2, hy - 3, 2, 1);
       } else {
         ctx.fillRect(hx - 4, hy - 1, 3, 1);
         ctx.fillRect(hx + 2, hy - 1, 3, 1);
         ctx.fillRect(hx - 3, hy, 2, 1);
         ctx.fillRect(hx + 2, hy, 2, 1);
+        ctx.fillRect(hx - 4, hy + 1, 1, 1);
+        ctx.fillRect(hx + 4, hy + 1, 1, 1);
       }
-      // cola
+      // cola que se abre y cierra al cernirse
+      const tail = Math.round(Math.sin(t * 6.3 + 0.6) * 0.8);
       ctx.fillStyle = tone('#1e4a3c', state, snap);
-      ctx.fillRect(bd > 0 ? hx - 4 : hx + 2, hy + 1, 3, 1);
-      // cuerpo esmeralda
+      ctx.fillRect(bd > 0 ? hx - 4 : hx + 2, hy + 1 + tail, 3, 1);
+      ctx.fillRect(bd > 0 ? hx - 5 : hx + 3, hy + 2 + tail, 2, 1);
+      // cuerpo esmeralda (late con el aleteo)
+      const irid = Math.sin(t * 5.1) > 0;
       ctx.fillStyle = tone('#488a68', state, snap);
       ctx.fillRect(hx - 1, hy, 3, 2);
-      ctx.fillStyle = tone('#94c4a6', state, snap);
+      ctx.fillStyle = tone(irid ? '#94c4a6' : '#7fb294', state, snap);
       ctx.fillRect(hx - 1, hy, 2, 1);
       // garganta + cabeza
       const hdx = hx + bd;
       ctx.fillStyle = tone('#356658', state, snap);
       ctx.fillRect(hdx, hy - 1, 2, 1);
-      ctx.fillStyle = tone('#b25c66', state, snap);
+      ctx.fillStyle = tone(irid ? '#d07a84' : '#b25c66', state, snap);
       ctx.fillRect(hdx, hy, 1, 1);
       // pico largo
       ctx.fillStyle = tone('#1a2a26', state, snap);
@@ -1448,24 +1666,28 @@
     const mfx = (flies[0].x + flies[1].x) / 2;
     const mfy = (flies[0].y + flies[1].y) / 2;
     const leafA = clamp01(W8.lluvia + W8.remanso + W8.brisa + W8.seca * 0.7 + 0.25);
-    // hoja
+    const lc = anclas.luciernagas;
+    const leafX = Math.round(lc.centro[0]);
+    const leafY = Math.round(lc.centro[1]) + 5 + (Math.sin(t * 0.9) > 0.55 ? -1 : 0);
+    const leafShift = Math.sin(t * 0.8) > 0.5 ? 1 : 0;
+    // hoja mecida por el aire
     ctx.globalAlpha = leafA;
     ctx.fillStyle = tone('#37744a', state, snap);
     for (let k = -6; k <= 6; k++) {
       const h = Math.round(2.2 * Math.sqrt(Math.max(0, 1 - (k / 6.4) * (k / 6.4))));
-      ctx.fillRect(262 + k, 151 - h + 1, 1, Math.max(1, h * 2 - 1));
+      ctx.fillRect(leafX + k + leafShift, leafY - h + 1, 1, Math.max(1, h * 2 - 1));
     }
     ctx.fillStyle = tone('#59985c', state, snap);
-    ctx.fillRect(257, 151, 8, 1);
+    ctx.fillRect(leafX - 5 + leafShift, leafY, 8, 1);
     ctx.fillStyle = tone('#2b6040', state, snap);
-    ctx.fillRect(268, 151, 2, 1);
+    ctx.fillRect(leafX + 6 + leafShift, leafY, 2, 1);
     ctx.globalAlpha = 1;
     if (1 - ffA > 0.03) {
-      // escarabajos: élitros oscuros con brillo
+      // escarabajos: élitros oscuros con brillo, pasean sobre la hoja
       ctx.globalAlpha = 1 - ffA;
       for (let i = 0; i < 2; i++) {
-        const bx = Math.round(261 + (i === 0 ? -4 : 4) + Math.sin(t * 0.8 + i * 2.1) * 1.6);
-        const by = 150 + (i === 0 ? 0 : -1);
+        const bx = Math.round(leafX - 1 + (i === 0 ? -4 : 4) + leafShift + Math.sin(t * 0.8 + i * 2.1) * 1.8);
+        const by = leafY - 1 + (i === 0 ? 0 : -1);
         ctx.fillStyle = tone('#122a32', state, snap);
         ctx.fillRect(bx - 1, by, 3, 2);
         ctx.fillStyle = tone('#4a8a92', state, snap);
@@ -1483,7 +1705,15 @@
         const f = flies[i];
         const x = Math.round(f.x);
         const y = Math.round(f.y);
-        const pulse = clamp01(0.55 + 0.45 * Math.sin(f.ph * 1.6 + i * 1.9) + react * 0.2);
+        const pulse = clamp01(0.55 + 0.45 * Math.sin(t * 2.3 + i * 1.9) + react * 0.3);
+        // estela de danza: chispas que quedan atrás al girar
+        if (dance > 0.05) {
+          const ta = t * 4.2 + i * 2.4;
+          ctx.globalAlpha = clamp01(ffA * dance * 0.5 * (0.5 + 0.5 * Math.sin(t * 9 + i)));
+          ctx.fillStyle = tone('#e8d68e', state, snap);
+          ctx.fillRect(Math.round(x - Math.cos(ta) * 5), Math.round(y + 1 + Math.sin(ta) * 3), 1, 1);
+          ctx.fillRect(Math.round(x - Math.cos(ta + 1.1) * 8), Math.round(y + 2 + Math.sin(ta + 1.1) * 4), 1, 1);
+        }
         ctx.globalAlpha = clamp01(ffA * (0.24 + 0.46 * pulse + dance * 0.08));
         ctx.drawImage(halo, x - 5, y - 5);
         ctx.globalAlpha = ffA;
@@ -1506,18 +1736,30 @@
     if (morpho.vis > 0.03) {
       ctx.globalAlpha = morpho.vis;
       const mx = Math.round(morpho.x);
-      const my = Math.round(morpho.y);
+      const my = Math.round(morpho.y) + (morpho.mode === 'rest'
+        ? Math.round(Math.sin(t * 2.2 + morpho.ph) * 0.4)
+        : Math.round(Math.sin(t * 8 + morpho.ph) * 0.8));
       if (morpho.mode === 'rest') {
-        // alas plegadas: línea azul vertical
+        // alas plegadas que se abanican suavemente para asolearse
+        const fan = 0.5 + 0.5 * Math.sin(t * 4.6 + morpho.ph);
+        const ws = fan > 0.86 ? 2 : fan > 0.52 ? 1 : 0;
         ctx.fillStyle = tone('#2c4062', state, snap);
         ctx.fillRect(mx, my - 3, 1, 5);
+        if (ws > 0) {
+          ctx.fillRect(mx - ws, my - 2, ws, 3);
+          ctx.fillRect(mx + 1, my - 2, ws, 3);
+        }
         ctx.fillStyle = tone('#5c90c8', state, snap);
         ctx.fillRect(mx, my - 2, 1, 3);
+        if (ws > 0) {
+          ctx.fillRect(mx - ws, my - 2, 1, 2);
+          ctx.fillRect(mx + ws, my - 2, 1, 2);
+        }
         ctx.fillStyle = tone('#a4c8dc', state, snap);
         ctx.fillRect(mx - 1, my - 1, 1, 1);
         ctx.fillRect(mx + 1, my - 1, 1, 1);
       } else {
-        const fl = Math.sin(t * 30);
+        const fl = Math.sin(t * 30 + morpho.ph);
         const span = fl > 0.15 ? 4 : fl < -0.15 ? 3 : 1;
         ctx.fillStyle = tone('#2c4062', state, snap);
         ctx.fillRect(mx - span - 1, my - 2, span + 1, 4);
@@ -1528,6 +1770,10 @@
         ctx.fillStyle = tone('#a8c8d8', state, snap);
         ctx.fillRect(mx - span, my - 2, Math.max(1, span - 1), 1);
         ctx.fillRect(mx + 1, my - 2, Math.max(1, span - 1), 1);
+        if (span > 1) {
+          ctx.fillRect(mx - span - 1, my - 1, 1, 2);
+          ctx.fillRect(mx + span + 1, my - 1, 1, 2);
+        }
         ctx.fillStyle = tone('#101c22', state, snap);
         ctx.fillRect(mx, my - 1, 1, 3);
       }
@@ -1568,18 +1814,26 @@
         ctx.fillStyle = tone(u > 0.5 ? '#d6ca9c' : '#efe6bc', state, snap);
         ctx.fillRect(x, y, 1, 1);
       } else {
-        ctx.fillStyle = tone(p.kind === 1 ? '#ddd0ae' : '#ddd6c2', state, snap);
-        ctx.fillRect(x, y, 1, 1);
+        const tw = Math.sin(t * 3.1 + p.ph);
+        const bx = Math.round(p.x + Math.sin(t * 1.7 + p.ph) * 0.5);
+        const by = Math.round(p.y + tw * 0.4);
+        ctx.fillStyle = tone(p.kind === 1 ? (tw > 0 ? '#f0e4bc' : '#ddd0ae') : tw > 0 ? '#ece6d2' : '#ddd6c2', state, snap);
+        ctx.fillRect(bx, by, 1, 1);
+        if (p.kind === 1 && tw > 0.45) {
+          ctx.globalAlpha = 0.28;
+          ctx.drawImage(halo, bx - 5, by - 5);
+          ctx.globalAlpha = 1;
+        }
       }
     }
 
     // ---- hojas y pétalos ----
     for (const f of fallers) {
       if (!f.on) continue;
-      const x = Math.round(f.x);
+      const x = Math.round(f.x + Math.sin(t * 2.2 + f.ph) * 0.7);
       const y = Math.round(f.y);
       if (x < -3 || x > W + 3 || y < -3 || y > H + 3) continue;
-      const spin = Math.sin(f.rot + f.age * 7);
+      const spin = Math.sin(f.rot + f.age * 7 + t * 1.3 + f.ph * 0.4);
       const cA = f.kind === 1 ? '#dcb6bc' : f.kind === 2 ? '#e6e0ce' : '#b4a06c';
       const cB = f.kind === 1 ? '#bc8492' : f.kind === 2 ? '#c2bca8' : '#7e8054';
       ctx.fillStyle = tone(spin > 0 ? cA : cB, state, snap);
