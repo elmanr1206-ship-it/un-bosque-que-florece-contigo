@@ -87,9 +87,26 @@
     for (let i = 0; i < W * H; i++) {
       const p = IDX[i] * 3;
       const o = i * 4;
-      d[o] = PAL[p];
-      d[o + 1] = PAL[p + 1];
-      d[o + 2] = PAL[p + 2];
+      const x = i % W;
+      const y = (i / W) | 0;
+      const cap = (x >= 47 && x <= 59 && y >= 201 && y <= 207) ||
+        (x >= 55 && x <= 63 && y >= 207 && y <= 210);
+      const index = IDX[i];
+      if (cap && index === 0x40) {
+        // Devuelve el coral vivo de las setas de la referencia sin teñir
+        // otros tonos rojizos del ciervo, la ardilla o las flores.
+        d[o] = 232;
+        d[o + 1] = 76;
+        d[o + 2] = 65;
+      } else if (cap && index === 0x20) {
+        d[o] = 242;
+        d[o + 1] = 157;
+        d[o + 2] = 125;
+      } else {
+        d[o] = PAL[p];
+        d[o + 1] = PAL[p + 1];
+        d[o + 2] = PAL[p + 2];
+      }
       d[o + 3] = 255;
     }
     bc.putImageData(im, 0, 0);
