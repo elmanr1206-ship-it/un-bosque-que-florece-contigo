@@ -687,7 +687,7 @@
         }
       }
       // ciervo: tirón de oreja breve (~4.7 s)
-      const earP = ((ta % 4.7) + 4.7) % 4.7;
+      const earP = ((ta + 0.9) % 4.7 + 4.7) % 4.7;
       if (earP < 0.16) {
         for (let i = 0; i < DEER_EAR.length; i++) {
           const p = DEER_EAR[i];
@@ -738,18 +738,18 @@
         }
       }
       // ardilla: oreja y parpadeo
-      const sqEarP = ((ta % 5.3) + 5.3) % 5.3;
+      const sqEarP = ((ta + 1.1) % 5.3 + 5.3) % 5.3;
       if (sqEarP < 0.15) {
         ctx.fillStyle = M('#a75c40');
         ctx.fillRect(SQ_EAR.x, SQ_EAR.y - 1, 1, 1);
       }
-      const blinkP = ((ta % 3.6) + 3.6) % 3.6;
+      const blinkP = ((ta + 1.4) % 3.6 + 3.6) % 3.6;
       if (blinkP < 0.12) {
         ctx.fillStyle = M('#bd8c5d');
         ctx.fillRect(SQ_EYE.x, SQ_EYE.y, 1, 1);
       }
       // ardilla: saltito ocasional cada ~7.3 s
-      const hopP = ((ta % 7.3) + 7.3) % 7.3;
+      const hopP = ((ta + 2.0) % 7.3 + 7.3) % 7.3;
       let hop = 0;
       if (hopP < 0.42) hop = Math.round(Math.sin((hopP / 0.42) * Math.PI) * 2);
       if (hop > 0) {
