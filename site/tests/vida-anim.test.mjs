@@ -168,6 +168,11 @@ const FLY_COLORS = ['#d9b96c', '#b89650', '#f7f0bd', '#efe6ae', '#e8d68e'];
 const FLOWER_COLORS = ['#b65a4e', '#8f4046', '#cc7a66', '#d9c578', '#ece0b4', '#2f6a44', '#3d7f4f', '#58905c'];
 const STAR_COLORS = ['#c79c4c', '#f0dc98', '#d8c896', '#f2e2a4', '#b99c58', '#fff3c2', '#fff6cc'];
 const FALLER_COLORS = ['#dcb6bc', '#bc8492', '#e6e0ce', '#c2bca8', '#b4a06c', '#7e8054'];
+const FERN_COLORS = ['#1f4d37', '#2b6444', '#2f6a46', '#3f8454', '#6aa85e', '#7ab868'];
+const GLINT_COLORS = ['#9ec8c4', '#c8e2da'];
+const SPORE_COLORS = ['#ece6d2', '#ddd6c2', '#f0e4bc', '#ddd0ae'];
+const RAIN_COLORS = ['#c6dae2', '#8098b8'];
+const LEAF_COLORS = ['#35744a', '#559458', '#2b6040', '#6caa60'];
 
 describe('vida · animación perceptible', () => {
   it('no depende de fuentes de azar no sembrado ni de relojes externos', () => {
@@ -257,6 +262,11 @@ describe('vida · animación perceptible', () => {
     const b = colorRegion(render(vida, 2.3, s), SNAIL_COLORS, 74, 140, 98, 158);
     expect(a.length).toBeGreaterThan(0);
     expect(a).not.toEqual(b);
+
+    const la = colorRegion(render(vida, 1.0, s), LEAF_COLORS, 74, 140, 100, 158);
+    const lb = colorRegion(render(vida, 3.2, s), LEAF_COLORS, 74, 140, 100, 158);
+    expect(la.length).toBeGreaterThan(0);
+    expect(la).not.toEqual(lb);
   });
 
   it('peces: nadan, baten la cola, dejan estela y escapan al tocar el agua', () => {
@@ -427,6 +437,50 @@ describe('vida · animación perceptible', () => {
     });
     const a = colorRegion(render(vida, 1.0, s), STAR_COLORS, 234, 162, 266, 181);
     const b = colorRegion(render(vida, 2.0, s), STAR_COLORS, 234, 162, 266, 181);
+    expect(a.length).toBeGreaterThan(0);
+    expect(a).not.toEqual(b);
+  });
+
+  it('helechos: se mecen con la brisa entre dos instantes', () => {
+    const vida = boot();
+    const s = snap({ wind: 1.6 });
+    const a = colorRegion(render(vida, 1.0, s), FERN_COLORS, 20, 130, 125, 215);
+    const b = colorRegion(render(vida, 1.8, s), FERN_COLORS, 20, 130, 125, 215);
+    expect(a.length).toBeGreaterThan(0);
+    expect(a).not.toEqual(b);
+  });
+
+  it('destellos del arroyo: corren por la superficie entre dos instantes', () => {
+    const vida = boot();
+    const s = snap();
+    const a = colorRegion(render(vida, 1.0, s), GLINT_COLORS, 100, 120, 260, 210);
+    const b = colorRegion(render(vida, 1.5, s), GLINT_COLORS, 100, 120, 260, 210);
+    expect(a.length).toBeGreaterThan(0);
+    expect(a).not.toEqual(b);
+  });
+
+  it('esporas: el polen titila y se mece al soltarse de una seta', () => {
+    const vida = boot();
+    const s = snap();
+    vida.update(0.016, 0.1, s, 0);
+    vida.pointerDown(100, 161);
+    expect(vida.state().sporesOn).toBeGreaterThan(0);
+    const a = colorRegion(render(vida, 0.1, s), SPORE_COLORS, 78, 138, 124, 180);
+    const b = colorRegion(render(vida, 0.45, s), SPORE_COLORS, 78, 138, 124, 180);
+    expect(a.length).toBeGreaterThan(0);
+    expect(a).not.toEqual(b);
+  });
+
+  it('lluvia: las gotas cambian de posición al avanzar la simulación', () => {
+    const vida = boot();
+    const s = snap({
+      rain: 0.6,
+      weights: { seca: 0, brisa: 0, lluvia: 1, remanso: 0 },
+    });
+    vida.update(0.1, 0.1, s, 0);
+    const a = colorRegion(render(vida, 0.1, s), RAIN_COLORS, 0, 0, 383, 215);
+    vida.update(0.2, 0.3, s, 0);
+    const b = colorRegion(render(vida, 0.3, s), RAIN_COLORS, 0, 0, 383, 215);
     expect(a.length).toBeGreaterThan(0);
     expect(a).not.toEqual(b);
   });
