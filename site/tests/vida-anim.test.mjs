@@ -428,6 +428,41 @@ describe('vida · animación perceptible', () => {
     expect(vida.state().flowers[0].open).toBeLessThan(0.12);
   });
 
+  it('still: flores y caracol conservan la pose de referencia (REQ-07)', () => {
+    const vida = boot();
+    const day = snap();
+    vida.update(0, 4.2, day, 0);
+    const st = vida.state();
+    expect(st.flowers.every((f) => f.open === 0 && f.target === 0)).toBe(true);
+
+    const calls = render(vida, 4.2, day).filter((c) => c[0] === 'fillRect');
+    const body = calls
+      .filter((c) => c[5] === '#c8b996' && c[1] >= 74 && c[1] <= 90 && c[2] >= 144 && c[2] <= 152)
+      .map((c) => [c[1], c[2], c[3], c[4], c[5]]);
+    // pose de 5f6c20f: crawl=0 y antenas fijas de 2 px en sx-7 y sx-5
+    expect(body).toContainEqual([81, 149, 6, 1, '#c8b996']);
+    expect(body).toContainEqual([79, 146, 1, 2, '#c8b996']);
+    expect(body).toContainEqual([81, 146, 1, 2, '#c8b996']);
+    const leaf = calls
+      .filter((c) => c[5] === '#559458' && c[1] >= 70 && c[1] <= 100 && c[2] >= 140 && c[2] <= 160)
+      .map((c) => [c[1], c[2], c[3], c[4], c[5]]);
+    expect(leaf).toContainEqual([79, 152, 15, 1, '#559458']);
+
+    // en remanso el target vuelve al bloom de referencia, pero open no salta en still
+    const rem = snap({ weights: { seca: 0, brisa: 0, lluvia: 0, remanso: 1 } });
+    vida.update(0, 4.2, rem, 0);
+    expect(vida.state().flowers[0].open).toBe(0);
+    expect(vida.state().flowers[0].target).toBeCloseTo(0.85, 5);
+
+    // reduced-motion (speed=0) comparte la pose still de referencia
+    const red = boot();
+    red.update(0.5, 10, snap({ speed: 0 }), 0);
+    const redBody = render(red, 9, snap({ speed: 0 })).filter(
+      (c) => c[0] === 'fillRect' && c[5] === '#c8b996' && c[1] >= 74 && c[1] <= 90 && c[2] >= 144 && c[2] <= 152,
+    );
+    expect(redBody.some((c) => c[1] === 81 && c[2] === 149 && c[3] === 6 && c[4] === 1)).toBe(true);
+  });
+
   it('setas: la estrella pulsa, brilla y se mece', () => {
     const vida = boot();
     const s = snap({

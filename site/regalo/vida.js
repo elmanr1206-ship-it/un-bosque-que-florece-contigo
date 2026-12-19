@@ -197,6 +197,7 @@
   let leafT = 0.9;
   let rippleT = 1.1;
   let react = 0;
+  let stillFrame = false;
   let ferns = [];
   let flowers = [];
   let shrooms = [];
@@ -617,6 +618,7 @@
       dt = 0;
       t = 4.2;
     }
+    stillFrame = dt <= 0;
     ptr.t = t;
     const night = snap.night;
     const rainAmt = snap.rain;
@@ -727,11 +729,11 @@
       const near = ptr.inside && Math.hypot(ptr.x - fl.x, ptr.y - fl.y) < 18;
       const daylight = clamp01((0.64 - night) / 0.3);
       const dayOpen = daylight * (0.66 + 0.16 * Math.sin(t * 0.55 + fl.ph));
-      const bloom = dayOpen + W8.remanso * 0.42;
+      const bloom = stillFrame ? W8.remanso * 0.85 : dayOpen + W8.remanso * 0.42;
       fl.target = near ? 1 : clamp01(bloom);
-      if (dt <= 0) fl.open = fl.target;
-      else fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
-      fl.sway = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2) + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind;
+      if (dt > 0) fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
+      const swayBase = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2);
+      fl.sway = stillFrame ? swayBase : swayBase + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind;
     }
 
     // rana
@@ -1037,8 +1039,12 @@
     const sc = fl.sc;
     const baseX = Math.round(fl.x);
     const baseY = Math.round(fl.y);
-    const hx = Math.round(fl.x + fl.sway * 3.1 + Math.sin(t * 1.6 + fl.ph) * 0.5);
-    const hy = Math.round(fl.y - 8 * sc + Math.sin(t * 1.15 + fl.ph) * 0.4);
+    const hx = stillFrame
+      ? Math.round(fl.x + fl.sway * 2.4)
+      : Math.round(fl.x + fl.sway * 3.1 + Math.sin(t * 1.6 + fl.ph) * 0.5);
+    const hy = stillFrame
+      ? Math.round(fl.y - 8 * sc)
+      : Math.round(fl.y - 8 * sc + Math.sin(t * 1.15 + fl.ph) * 0.4);
     // tallo curvo
     ctx.fillStyle = tone('#2f6a44', state, snap);
     for (let k = 0; k <= 8; k++) {
@@ -1223,7 +1229,7 @@
     const sx = Math.round(snail.x);
     const sy = Math.round(snail.y);
     // hoja grande de la ribera, mecida por el aire
-    const leafShift = Math.round(Math.sin(t * 0.85) * 0.9);
+    const leafShift = stillFrame ? 0 : Math.round(Math.sin(t * 0.85) * 0.9);
     ctx.fillStyle = tone('#35744a', state, snap);
     for (let k = -8; k <= 8; k++) {
       const h = Math.round(2.7 * Math.sqrt(Math.max(0, 1 - (k / 8.6) * (k / 8.6))));
@@ -1240,33 +1246,46 @@
     const hb = clamp01(1 - snail.hide);
     if (hb > 0.03) {
       ctx.globalAlpha = Math.min(1, a) * hb;
-      const crawl = Math.round(Math.sin(t * 2.6) * 0.8);
-      const wave = Math.sin(t * 4.2) > 0 ? 1 : 0;
+      const crawl = stillFrame
+        ? Math.round(Math.sin(t * 2.1) * 0.6)
+        : Math.round(Math.sin(t * 2.6) * 0.8);
       ctx.fillStyle = tone('#c8b996', state, snap);
       ctx.fillRect(sx - 5 + crawl, sy - 3, 6, 1);
-      ctx.fillRect(sx - 7 + crawl, sy - 2, 2 + wave, 1);
-      ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
-      ctx.fillRect(sx - 4 + crawl, sy - 2, 3, 1);
-      // tentáculos: antenas que ondulan y se recogen al esconderse
-      const tl = Math.max(0, Math.round(2 * (1 - clamp01(snail.hide * 1.3))));
-      if (tl > 0) {
-        ctx.fillRect(sx - 7 + crawl, sy - 5, 1, 1);
-        ctx.fillRect(sx - 5 + crawl, sy - 5, 1, 1);
-        if (tl > 1) {
-          const w1 = Math.round(Math.sin(t * 2.4) * 1.2);
-          const w2 = Math.round(Math.sin(t * 2.4 + 1.7) * 1.2);
-          ctx.fillRect(sx - 7 + crawl + w1, sy - 6, 1, 1);
-          ctx.fillRect(sx - 5 + crawl + w2, sy - 6, 1, 1);
-          ctx.fillStyle = tone('#8e7a54', state, snap);
-          ctx.fillRect(sx - 7 + crawl + w1, sy - 7, 1, 1);
-          ctx.fillRect(sx - 5 + crawl + w2, sy - 7, 1, 1);
+      if (stillFrame) {
+        // pose de referencia en still: antenas fijas y sin onda en el pie
+        ctx.fillRect(sx - 7 + crawl, sy - 2, 2, 1);
+        ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
+        ctx.fillRect(sx - 7 + crawl, sy - 6, 1, 2);
+        ctx.fillRect(sx - 5 + crawl, sy - 6, 1, 2);
+        ctx.fillStyle = tone('#8e7a54', state, snap);
+        ctx.fillRect(sx - 7 + crawl, sy - 7, 1, 1);
+        ctx.fillRect(sx - 5 + crawl, sy - 7, 1, 1);
+      } else {
+        const wave = Math.sin(t * 4.2) > 0 ? 1 : 0;
+        ctx.fillRect(sx - 7 + crawl, sy - 2, 2 + wave, 1);
+        ctx.fillRect(sx - 6 + crawl, sy - 4, 1, 1);
+        ctx.fillRect(sx - 4 + crawl, sy - 2, 3, 1);
+        // tentáculos: antenas que ondulan y se recogen al esconderse
+        const tl = Math.max(0, Math.round(2 * (1 - clamp01(snail.hide * 1.3))));
+        if (tl > 0) {
+          ctx.fillRect(sx - 7 + crawl, sy - 5, 1, 1);
+          ctx.fillRect(sx - 5 + crawl, sy - 5, 1, 1);
+          if (tl > 1) {
+            const w1 = Math.round(Math.sin(t * 2.4) * 1.2);
+            const w2 = Math.round(Math.sin(t * 2.4 + 1.7) * 1.2);
+            ctx.fillRect(sx - 7 + crawl + w1, sy - 6, 1, 1);
+            ctx.fillRect(sx - 5 + crawl + w2, sy - 6, 1, 1);
+            ctx.fillStyle = tone('#8e7a54', state, snap);
+            ctx.fillRect(sx - 7 + crawl + w1, sy - 7, 1, 1);
+            ctx.fillRect(sx - 5 + crawl + w2, sy - 7, 1, 1);
+          }
         }
       }
       ctx.globalAlpha = Math.min(1, a);
     }
     // concha
     const bx = sx - 1;
-    const by = sy - 6 + Math.round(snail.hide * 1.2 + Math.sin(t * 1.6) * 0.4);
+    const by = sy - 6 + Math.round(snail.hide * 1.2 + (stillFrame ? 0 : Math.sin(t * 1.6) * 0.4));
     ctx.fillStyle = tone('#a47a4c', state, snap);
     ctx.fillRect(bx, by - 2, 3, 1);
     ctx.fillRect(bx - 1, by - 1, 5, 3);
