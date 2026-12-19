@@ -1039,12 +1039,13 @@
     const sc = fl.sc;
     const baseX = Math.round(fl.x);
     const baseY = Math.round(fl.y);
+    // T-10: richer flower sway with finer phase
     const hx = stillFrame
       ? Math.round(fl.x + fl.sway * 2.4)
-      : Math.round(fl.x + fl.sway * 3.1 + Math.sin(t * 1.6 + fl.ph) * 0.5);
+      : Math.round(fl.x + fl.sway * 3.1 + Math.sin(t * 1.55 + fl.ph) * 0.55);
     const hy = stillFrame
       ? Math.round(fl.y - 8 * sc)
-      : Math.round(fl.y - 8 * sc + Math.sin(t * 1.15 + fl.ph) * 0.4);
+      : Math.round(fl.y - 8 * sc + Math.sin(t * 1.12 + fl.ph) * 0.38);
     // tallo curvo
     ctx.fillStyle = tone('#2f6a44', state, snap);
     for (let k = 0; k <= 8; k++) {
@@ -1285,7 +1286,8 @@
     }
     // concha
     const bx = sx - 1;
-    const by = sy - 6 + Math.round(snail.hide * 1.2 + (stillFrame ? 0 : Math.sin(t * 1.6) * 0.4));
+    // T-10: slightly slower snail trail for richer motion
+const by = sy - 6 + Math.round(snail.hide * 1.2 + (stillFrame ? 0 : Math.sin(t * 1.7) * 0.4));
     ctx.fillStyle = tone('#a47a4c', state, snap);
     ctx.fillRect(bx, by - 2, 3, 1);
     ctx.fillRect(bx - 1, by - 1, 5, 3);
@@ -1300,10 +1302,15 @@
   }
 
   function drawFrog(ctx, x, y, stretch, t, snap, state) {
+    // T-10: richer frog breathing and blink
     const hop = stretch > 0.05;
-    const breath = hop ? 0 : Math.max(0, Math.sin(t * 2.6));
+    // breath cycle ~4.2s (slower, calmer)
+    const breathPhase = (t * 0.15) % (Math.PI * 4.2);
+    const breath = Math.max(0, Math.cos(breathPhase) * 0.6);
+    // gulp for when mouth is open during hop
     const gulp = hop ? 0 : Math.max(0, Math.sin(t * 3.3 + 0.8));
-    const blink = !hop && Math.sin(t * 1.9 + 0.6) > 0.985;
+    // blink: natural bat ~3.6s, brief but with a wider window
+    const blink = !hop && Math.sin(t * 1.85 + 0.6) > 0.97;
     const legs = hop ? 0 : Math.sin(t * 2.8) > 0.55 ? 1 : 0;
     // cuerpo (respira: se ensancha un píxel al inspirar)
     ctx.fillStyle = tone('#5e9050', state, snap);
@@ -1622,10 +1629,12 @@
     // ---- colibrí: aleteo veloz, cernido y brillo de garganta ----
     if (hum.active) {
       const hx = Math.round(hum.x);
-      const hover = hum.t < 2.4 ? 0 : Math.round(Math.sin(t * 7.5) * 0.9);
+      // T-10: hummingbird richer wing beat with secondary flutter
+const hover = hum.t < 2.4 ? 0 : Math.round(Math.sin(t * 7.5) * 0.9);
       const hy = Math.round(hum.y) + hover;
       const bd = hum.tx >= hx ? 1 : -1;
-      const wingPhase = Math.sin(t * 46);
+      // primary wing beat + secondary flutter for realism
+      const wingPhase = Math.sin(t * 46) + Math.sin(t * 46 * 2.3) * 0.25;
       const wingUp = wingPhase > 0.15;
       const wingMid = Math.abs(wingPhase) <= 0.15;
       // alas borrosas
@@ -1760,7 +1769,8 @@
         : Math.round(Math.sin(t * 8 + morpho.ph) * 0.8));
       if (morpho.mode === 'rest') {
         // alas plegadas que se abanican suavemente para asolearse
-        const fan = 0.5 + 0.5 * Math.sin(t * 4.6 + morpho.ph);
+        // T-10: smoother morpho wing abanico with slightly slower period
+const fan = 0.5 + 0.5 * Math.sin(t * 4.4 + morpho.ph);
         const ws = fan > 0.86 ? 2 : fan > 0.52 ? 1 : 0;
         ctx.fillStyle = tone('#2c4062', state, snap);
         ctx.fillRect(mx, my - 3, 1, 5);
