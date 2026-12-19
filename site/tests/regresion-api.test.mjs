@@ -41,6 +41,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     islaTick: [],
     islaScale: [],
     islaDestroyed: 0,
+    ambienteUpdate: [],
     brujulaInit: 0,
     brujulaLayout: 0,
     brujulaUpdate: 0,
@@ -208,6 +209,12 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     },
   };
 
+  const ambiente = {
+    update(dt, s) {
+      calls.ambienteUpdate.push({ dt, snap: s });
+    },
+  };
+
   const sandbox = {
     console,
     Math,
@@ -251,7 +258,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
       cancelled.push(id);
       rafQueue.delete(id);
     },
-    REGALO: { paletas, mundo, vida, brujula, isla, bosque },
+    REGALO: { paletas, mundo, vida, brujula, isla, bosque, ambiente },
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -348,6 +355,20 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(calls.mundoUpdate.length).toBe(240 + 3);
     expect(calls.islaTick.length).toBe(3);
     expect(calls.islaTick[0].dtReal).toBeGreaterThan(0);
+  });
+
+  it('el bucle alimenta el ambiente sonoro en cada fotograma (dtReal + snapshot)', () => {
+    const { calls, step } = bootRegalo(Q_STILL);
+    for (const now of [1000, 1050, 1100]) step(now);
+    expect(calls.ambienteUpdate.length).toBe(3);
+    for (const u of calls.ambienteUpdate) {
+      // el sonido no se congela con ?still=1: usa tiempo real
+      expect(u.dt).toBeGreaterThan(0);
+      expect(u.snap).toHaveProperty('wind');
+      expect(u.snap).toHaveProperty('rain');
+      expect(u.snap).toHaveProperty('fog');
+      expect(u.snap).toHaveProperty('night');
+    }
   });
 
   it('sin still el tiempo avanza y el render recibe still=false', () => {

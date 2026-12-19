@@ -256,11 +256,13 @@
       R.vida.pointerLeave();
     }
 
-    /* ---------- pantalla completa al primer gesto ---------- */
+    /* ---------- pantalla completa y ambiente al primer gesto ---------- */
     let gestureDone = false;
     function firstGesture() {
       if (gestureDone) return;
       gestureDone = true;
+      // T-15: el ambiente sonoro arranca con el primer gesto (autoplay)
+      if (R.ambiente) R.ambiente.start();
       if (!cfg.fs) return;
       try {
         if (document.fullscreenElement || document.webkitFullscreenElement) return;
@@ -335,6 +337,12 @@
       };
     }
 
+    /* T-15: disolución de luz con suavizado (arranque y llegada suaves) */
+    function easeTrans(p) {
+      const c = clamp01(p);
+      return c * c * (3 - 2 * c);
+    }
+
     function retarget(to, snap) {
       const prev = trans ? trans.to : active;
       // si solo cambió la hora (redondeo a media hora) durante un fundido en
@@ -355,7 +363,7 @@
       let from;
       if (trans) {
         // si el objetivo cambia a mitad, partimos de lo que ya se ve
-        const p = clamp01(trans.t / trans.dur);
+        const p = easeTrans(trans.t / trans.dur);
         from = snapshotState(R.paletas.blendStates(trans.from, trans.to, p));
       } else {
         from = active;
@@ -436,7 +444,7 @@
           virt = active;
           R.paletas.composite(bctx, active, null, 1);
         } else {
-          const p = trans.t / trans.dur;
+          const p = easeTrans(trans.t / trans.dur);
           virt = R.paletas.blendStates(trans.from, trans.to, p);
           R.paletas.composite(bctx, trans.from, trans.to, p);
         }
@@ -451,6 +459,8 @@
       if (islaApi) islaApi.tick(dtReal, snap, t);
       const lvl = islaApi ? islaApi.level() : 0;
       R.vida.update(dt, t, snap, lvl);
+      // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
+      if (R.ambiente) R.ambiente.update(dtReal, snap);
 
       // fotograma lógico 384×216
       const t0 = performance.now();

@@ -20,12 +20,15 @@ describe('Cableado de regalo (interfaz)', () => {
       'vida.js',
       'brujula.js',
       'isla.js',
+      'ambiente.js',
       'regalo.js',
     ]);
     // vida-anclas.js debe ir antes de vida.js (REQ-02)
     expect(srcs.indexOf('vida-anclas.js')).toBeLessThan(srcs.indexOf('vida.js'));
     expect(srcs.indexOf('bosque-base.js')).toBeLessThan(srcs.indexOf('paletas.js'));
     expect(srcs.indexOf('engine.js')).toBeLessThan(srcs.indexOf('bosque-base.js'));
+    // T-15: el ambiente sonoro se cablea antes del bucle principal
+    expect(srcs.indexOf('ambiente.js')).toBeLessThan(srcs.indexOf('regalo.js'));
   });
 
   it('index.html no tiene texto visible en el cuerpo y declara viewport', () => {
