@@ -795,6 +795,22 @@
       }
     }
 
+    /* Recorte con la misma silueta escalonada de las cápsulas: el contenido
+       expandido no asoma por las esquinas mientras el marco crece o se recoge. */
+    function clipCapsule(c, x, y, w, h) {
+      if (w <= 0 || h <= 0) return;
+      const r = Math.min(3, Math.floor(h / 2), Math.floor(w / 2));
+      c.beginPath();
+      for (let row = 0; row < h; row++) {
+        let cut = 0;
+        if (row < r) cut = r - row;
+        else if (row >= h - r) cut = row - (h - r - 1);
+        const run = w - cut * 2;
+        if (run > 0) c.rect(x + cut, y + row, run, 1);
+      }
+      c.clip();
+    }
+
     function plot(c, x, y, w, h, color) {
       c.fillStyle = color;
       c.fillRect(Math.round(x), Math.round(y), w || 1, h || 1);
@@ -909,8 +925,8 @@
       const prog = duration > 0 ? clamp01(curTime / duration) : 0;
       const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.7);
       const stepAlpha = (a) => Math.ceil(clamp01(a) * 4) / 4;
-      const restAlpha = stepAlpha(1 - openT * 1.7);
-      const expAlpha = stepAlpha((openT - 0.25) / 0.75);
+      const restAlpha = stepAlpha(1 - openT * 2);
+      const expAlpha = stepAlpha((openT - 0.35) / 0.65);
       const playCol = broken ? pal.dim : playing ? pal.accent : pal.cream;
 
       /* sombra dura de 2 px */
@@ -946,26 +962,30 @@
         // bisel interior: sombra tenue bajo la luz superior del panel
         c.fillStyle = pal.panelLo;
         c.fillRect(rect.x + 5, rect.y + 3, rect.w - 10, 1);
-        // vetas de corteza en los cantos superior e inferior
-        c.fillStyle = pal.barkHi;
-        c.fillRect(rect.x + 11, rect.y + 1, 7, 1);
-        c.fillRect(rect.x + 34, rect.y + 1, 9, 1);
-        c.fillRect(rect.x + 78, rect.y + 1, 11, 1);
-        c.fillRect(rect.x + 126, rect.y + 1, 8, 1);
-        c.fillRect(rect.x + 152, rect.y + 1, 10, 1);
-        c.fillRect(rect.x + 14, rect.y + rect.h - 2, 7, 1);
-        c.fillRect(rect.x + 54, rect.y + rect.h - 2, 11, 1);
-        c.fillRect(rect.x + 94, rect.y + rect.h - 2, 6, 1);
-        c.fillRect(rect.x + 138, rect.y + rect.h - 2, 10, 1);
-        c.fillRect(rect.x + 170, rect.y + rect.h - 2, 8, 1);
-        c.fillStyle = pal.barkLit;
-        c.fillRect(rect.x + 21, rect.y + 1, 3, 1);
-        c.fillRect(rect.x + 58, rect.y + 1, 3, 1);
-        c.fillRect(rect.x + 103, rect.y + 1, 4, 1);
-        c.fillRect(rect.x + 174, rect.y + 1, 4, 1);
-        c.fillRect(rect.x + 35, rect.y + rect.h - 2, 3, 1);
-        c.fillRect(rect.x + 118, rect.y + rect.h - 2, 4, 1);
-        c.fillRect(rect.x + 160, rect.y + rect.h - 2, 3, 1);
+        // vetas de corteza en los cantos superior e inferior: solo con el
+        // marco casi completo, para que sus offsets fijos no queden fuera
+        // de la cápsula mientras el marco crece o se recoge
+        if (rect.w >= 186 && rect.h >= 40) {
+          c.fillStyle = pal.barkHi;
+          c.fillRect(rect.x + 11, rect.y + 1, 7, 1);
+          c.fillRect(rect.x + 34, rect.y + 1, 9, 1);
+          c.fillRect(rect.x + 78, rect.y + 1, 11, 1);
+          c.fillRect(rect.x + 126, rect.y + 1, 8, 1);
+          c.fillRect(rect.x + 152, rect.y + 1, 10, 1);
+          c.fillRect(rect.x + 14, rect.y + rect.h - 2, 7, 1);
+          c.fillRect(rect.x + 54, rect.y + rect.h - 2, 11, 1);
+          c.fillRect(rect.x + 94, rect.y + rect.h - 2, 6, 1);
+          c.fillRect(rect.x + 138, rect.y + rect.h - 2, 10, 1);
+          c.fillRect(rect.x + 170, rect.y + rect.h - 2, 8, 1);
+          c.fillStyle = pal.barkLit;
+          c.fillRect(rect.x + 21, rect.y + 1, 3, 1);
+          c.fillRect(rect.x + 58, rect.y + 1, 3, 1);
+          c.fillRect(rect.x + 103, rect.y + 1, 4, 1);
+          c.fillRect(rect.x + 174, rect.y + 1, 4, 1);
+          c.fillRect(rect.x + 35, rect.y + rect.h - 2, 3, 1);
+          c.fillRect(rect.x + 118, rect.y + rect.h - 2, 4, 1);
+          c.fillRect(rect.x + 160, rect.y + rect.h - 2, 3, 1);
+        }
         // fibras verticales en los cantos
         c.fillStyle = pal.barkHi;
         c.fillRect(rect.x + 1, rect.y + 9, 1, 6);
@@ -1044,6 +1064,8 @@
       if (expAlpha > 0) {
         c.save();
         c.globalAlpha = expAlpha;
+        // el contenido solo ocupa el interior del panel (borde de 3 px libre)
+        clipCapsule(c, rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6);
         /* ----- expandida: dos filas limpias, cero texto en reposo ----- */
         const expHot = (ctl) => playHover(ctl) || focusCtl === ctl || (dragging && dragCtl === ctl);
 
