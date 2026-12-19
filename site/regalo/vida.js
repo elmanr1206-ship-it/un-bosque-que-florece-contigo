@@ -203,10 +203,15 @@
   let rippleT = 1.1;
   let react = 0;
   let stillFrame = false;
+  let lastNight = 0; // T-15: noche actual para la estrella fugaz a pedido
   let ferns = [];
   let flowers = [];
   let wildflowers = [];
   let shrooms = [];
+  /* T-15: flores plantadas con un clic en el prado; persisten entre visitas */
+  const PLANT_MAX = 120;
+  const PLANT_KEY = 'regalo.flores.v1';
+  const planted = [];
   let fogVeil = null;
   let breathLight = null;
   let breathDark = null;
@@ -230,6 +235,52 @@
   const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   function bay(x, y) {
     return (BAY[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
+  }
+
+  /* T-15: persistencia de las flores plantadas (localStorage opcional) */
+  function loadPlanted() {
+    planted.length = 0;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(PLANT_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return;
+      for (const it of arr.slice(0, PLANT_MAX)) {
+        if (Array.isArray(it) && isFinite(it[0]) && isFinite(it[1])) {
+          planted.push({
+            x: it[0],
+            y: it[1],
+            col: it[2] | 0,
+            ph: (it[0] * 0.7 + it[1] * 1.3) % TAU,
+            grow: 1,
+          });
+        }
+      }
+    } catch (e) {
+      /* sin persistencia: seguimos sin flores guardadas */
+    }
+  }
+  function savePlanted() {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const arr = planted.map((p) => [Math.round(p.x), Math.round(p.y), p.col]);
+      localStorage.setItem(PLANT_KEY, JSON.stringify(arr));
+    } catch (e) {
+      /* sin persistencia */
+    }
+  }
+  /* ¿se puede plantar aquí? prado despejado, lejos de fauna y flora */
+  function canPlant(x, y) {
+    if (planted.length >= PLANT_MAX) return false;
+    if (x < 8 || x > W - 8 || y < 118 || y > H - 6) return false;
+    if (inWater(x, y) || !geo.onLand(x, y, 4)) return false;
+    for (const sh of shrooms) if (Math.hypot(x - sh.x, y - (sh.y - 3)) < 13) return false;
+    for (const fl of flowers) if (Math.hypot(x - fl.x, y - fl.y) < 10) return false;
+    for (const p of planted) if (Math.hypot(p.x - x, p.y - y) < 7) return false;
+    if (Math.hypot(x - frog.x, y - frog.y) < 12) return false;
+    if (Math.hypot(x - snail.x, y - snail.y) < 10) return false;
+    return true;
   }
 
   function init(built) {
@@ -361,6 +412,9 @@
         });
       }
     }
+
+    /* T-15: flores plantadas por la persona (persisten entre visitas) */
+    loadPlanted();
 
     /* setas: racimos rojos, de ribera y la seta estrella sobre las anclas */
     const sdefs = anclas.setas.rojas.concat(anclas.setas.riberas, [anclas.setas.especial]);
@@ -530,6 +584,25 @@
     ptr.down = 0.08;
     ptr.t = ptr.t || 0;
 
+    // T-15: estrella fugaz a pedido (clic en el cielo nocturno)
+    if (
+      !shoot.active &&
+      lastNight > 0.4 &&
+      skymask &&
+      x >= 0 && x < W && y >= 0 && y < 110 &&
+      skymask[(y | 0) * W + (x | 0)]
+    ) {
+      shoot.active = true;
+      shoot.t0 = ptr.t;
+      shoot.dur = 0.75;
+      shoot.x0 = clamp(x - 12, 8, W - 70);
+      shoot.y0 = clamp(y - 6, 4, 46);
+      shoot.x1 = shoot.x0 + 30 + rnd() * 25;
+      shoot.y1 = shoot.y0 + 16 + rnd() * 14;
+      for (let i = 0; i < 3; i++) spore(x + (rnd() * 6 - 3), y + (rnd() * 6 - 3), 0, -2, 1.2, 2);
+      return;
+    }
+
     // estrella fugaz
     if (shoot.active) {
       const u = clamp01((ptr.t - shoot.t0) / shoot.dur);
@@ -592,6 +665,15 @@
         flyState.cooldown = Math.max(flyState.cooldown, 10);
       }
     }
+    // T-15: plantar una flor en el prado (persiste entre visitas)
+    if (canPlant(x, y)) {
+      planted.push({ x, y, col: (rnd() * 3) | 0, ph: rnd() * TAU, grow: 0 });
+      ring(x, y, 7, 1.0, true);
+      for (let i = 0; i < 4; i++) {
+        spore(x + (rnd() * 8 - 4), y - 2 - rnd() * 3, (rnd() - 0.5) * 6, -4 - rnd() * 6, 1.4, 2);
+      }
+      savePlanted();
+    }
   }
 
   const snapWeights = { seca: 0, brisa: 0, lluvia: 0, remanso: 0 };
@@ -652,6 +734,7 @@
     stillFrame = dt <= 0;
     ptr.t = t;
     const night = snap.night;
+    lastNight = night;
     const rainAmt = snap.rain;
     const fog = snap.fog;
     const wind = snap.wind;
@@ -765,6 +848,10 @@
       if (dt > 0) fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
       const swayBase = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2);
       fl.sway = stillFrame ? swayBase : swayBase + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind;
+    }
+    // T-15: las flores plantadas crecen al brotar (~1.1 s)
+    for (const pf of planted) {
+      if (pf.grow < 1 && dt > 0) pf.grow = Math.min(1, pf.grow + dt / 1.1);
     }
 
     // rana
@@ -887,7 +974,9 @@
       fox.t += dt;
       const sniff = fox.t % 3.2 < 0.7;
       const stride = 0.5 + 0.5 * Math.sin(fox.t * 9);
-      fox.x += fox.dir * (sniff ? 0 : 12 + 9 * stride) * dt;
+      // T-15: si el cursor se acerca, el zorro se detiene un instante y observa
+      const foxNear = ptr.inside && Math.hypot(ptr.x - fox.x, ptr.y - 138) < 30;
+      fox.x += fox.dir * (sniff || foxNear ? 0 : 12 + 9 * stride) * dt;
       if (fox.t > 8.5) fox.active = false;
     } else if (dusk && calm && !fox.done) {
       fox.idle += dt;
@@ -935,8 +1024,9 @@
     const orbitSpeed = 0.9 + flyState.dance * 2.6;
     flyState.orb += dt * orbitSpeed;
     const lc = anclas.luciernagas;
-    const cx = lc.centro[0] + Math.sin(t * 0.21) * 8 - (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
-    const cy = lc.centro[1] + Math.cos(t * 0.17) * 5 - (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
+    // T-15: luciérnagas curiosas — su órbita se acerca al cursor cuando está cerca
+    const cx = lc.centro[0] + Math.sin(t * 0.21) * 8 + (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
+    const cy = lc.centro[1] + Math.cos(t * 0.17) * 5 + (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
     const rad = lc.radio * 0.7 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
     const lift = flyState.dance * 10;
     for (let i = 0; i < flies.length; i++) {
@@ -1211,6 +1301,34 @@
     ctx.fillRect(x - 1, y - 4, 1, 1);
     ctx.fillStyle = tone('#ffd24a', state, snap);
     ctx.fillRect(x, y - 3, 1, 1);
+    ctx.globalAlpha = 1;
+  }
+
+  /* T-15: flor plantada con clic; brota con un tallo que crece y luego la flor */
+  function drawPlanted(ctx, pf, t, snap, state, night) {
+    const g = clamp01(pf.grow);
+    if (g <= 0.02) return;
+    const sway = stillFrame ? 0 : Math.sin(t * 1.25 + pf.ph) * 0.5;
+    const x = Math.round(pf.x + sway);
+    const y = Math.round(pf.y);
+    const h = Math.max(1, Math.round(2 + 3 * Math.min(1, g * 1.6)));
+    ctx.fillStyle = tone('#3a6e46', state, snap);
+    ctx.fillRect(x, y - h, 1, h);
+    if (g < 0.45) return; // aún brotando: solo tallo
+    const dim = 1 - night * 0.5;
+    ctx.globalAlpha = dim;
+    const col = pf.col === 0 ? '#e03424' : pf.col === 1 ? '#f08030' : '#f2e6c2';
+    const hi = pf.col === 0 ? '#ff5c40' : pf.col === 1 ? '#ffa050' : '#fdf6e0';
+    const fy = y - h - 1;
+    ctx.fillStyle = tone(col, state, snap);
+    ctx.fillRect(x - 1, fy, 1, 1);
+    ctx.fillRect(x + 1, fy, 1, 1);
+    ctx.fillRect(x, fy - 1, 1, 1);
+    ctx.fillRect(x, fy + 1, 1, 1);
+    ctx.fillStyle = tone(hi, state, snap);
+    ctx.fillRect(x - 1, fy - 1, 1, 1);
+    ctx.fillStyle = tone('#ffd24a', state, snap);
+    ctx.fillRect(x, fy, 1, 1);
     ctx.globalAlpha = 1;
   }
 
@@ -1561,6 +1679,8 @@ const by = sy - 6 + Math.round(snail.hide * 1.2 + (stillFrame ? 0 : Math.sin(t *
     for (const fl of flowers) drawFlower(ctx, fl, t, snap, state);
     // T-15: macizo de flores silvestres de la ribera derecha
     for (const wf of wildflowers) drawWildflower(ctx, wf, t, snap, state, night);
+    // T-15: flores plantadas con clic (persistentes)
+    for (const pf of planted) drawPlanted(ctx, pf, t, snap, state, night);
 
     // ---- setas ----
     const shroomAmt = W8.lluvia * 1.05 + W8.remanso * 0.42 + W8.brisa * 0.45;
@@ -2007,6 +2127,9 @@ const fan = 0.5 + 0.5 * Math.sin(t * 4.4 + morpho.ph);
       sporesOn: spores.filter((p) => p.on).length,
       fallersOn: fallers.filter((f) => f.on).length,
       ptr: { x: ptr.x, y: ptr.y, inside: ptr.inside, down: ptr.down },
+      // T-15: estrella a pedido y flores plantadas (para QA)
+      shoot: { active: shoot.active, x0: shoot.x0, y0: shoot.y0, x1: shoot.x1, y1: shoot.y1 },
+      planted: planted.map((p) => ({ x: p.x, y: p.y, col: p.col, grow: p.grow })),
     }),
   };
 })();

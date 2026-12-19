@@ -467,6 +467,8 @@
         react: islaApi ? islaApi.react() : 0,
         beamAmt: clamp01(0.9 - snap.night * 0.76) * (1 - 0.34 * snap.rain) * (1 - 0.24 * snap.fog),
         dappleAmt: clamp01(1 - snap.night) * (1 - 0.55 * snap.rain) * (1 - 0.4 * snap.fog),
+        // T-15: el puntero alimenta las reacciones de fauna (ciervo/ardilla)
+        ptr: pointer.inside ? { x: pointer.x, y: pointer.y } : null,
       });
       R.vida.draw(fctx, t, snap, virt);
       R.brujula.draw(fctx, snap);

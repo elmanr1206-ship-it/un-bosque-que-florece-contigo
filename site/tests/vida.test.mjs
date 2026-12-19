@@ -206,6 +206,8 @@ describe('vida · anclas y estado', () => {
         'sporesOn',
         'fallersOn',
         'ptr',
+        'shoot',
+        'planted',
       ].sort(),
     );
     for (const key of ['frog', 'fox', 'flies', 'flyState', 'morpho', 'hum', 'snail']) {

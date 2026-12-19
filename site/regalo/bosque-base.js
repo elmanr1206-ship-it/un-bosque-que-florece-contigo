@@ -524,6 +524,10 @@
     const dappleAmt = o.dappleAmt != null ? clamp01(o.dappleAmt) : 1;
     const moteAmt = o.motes != null ? clamp01(o.motes) : 0.55;
     const moteLight = !!o.moteLight;
+    // T-15: fauna que responde al cursor (ciervo y ardilla se alertan si te acercas)
+    const pr = o.ptr || null;
+    const deerNear = !!pr && Math.hypot(pr.x - 160, pr.y - 112) < 30;
+    const sqNear = !!pr && Math.hypot(pr.x - 81, pr.y - 127) < 26;
 
     // fondo opcional: undefined = pintura original; null = ya pintado fuera
     if (o.bg === undefined) ctx.drawImage(bg, 0, 0);
@@ -644,9 +648,10 @@
     {
       const ta = tm - 4.2; // en still la fase es neutra y se conserva la base
       // ciervo: orejas que se aguzan un instante (fase tm; en still tm=4.2
-      // queda fuera de [1.85, 2.2) + 4k y no dibuja nada)
+      // queda fuera de [1.85, 2.2) + 4k y no dibuja nada).
+      // T-15: si el cursor se acerca, las orejas se aguzan y la cola se agita.
       const earP = ((tm - 1.85) % 4 + 4) % 4;
-      if (earP < 0.35) {
+      if (earP < 0.35 || deerNear) {
         for (let i = 0; i < DEER_EAR_TIPS.length; i++) {
           const p = DEER_EAR_TIPS[i];
           ctx.fillStyle = M(p.c);
@@ -654,14 +659,14 @@
         }
       }
       // ciervo: golpecito breve de cola (fase tm; en still tm=4.2 queda fuera
-      // de [4.35, 4.8) + 5.9k y no dibuja nada)
+      // de [4.35, 4.8) + 5.9k y no dibuja nada). Con el cursor cerca, se agita.
       const tailP = ((tm - 4.35) % 5.9 + 5.9) % 5.9;
-      if (tailP < 0.45) {
+      if (tailP < 0.45 || deerNear) {
         ctx.fillStyle = M(DEER_TAIL_TIP.c);
         ctx.fillRect(DEER_TAIL_TIP.x, DEER_TAIL_TIP.y, 1, 1);
       }
-      // ardilla: cola en vaivén continuo (~1.6 s)
-      const dxS = Math.round(Math.sin((ta * TAU) / 1.6));
+      // ardilla: cola en vaivén continuo (~1.6 s; ~0.7 s si el cursor se acerca)
+      const dxS = Math.round(Math.sin((ta * TAU) / (sqNear ? 0.7 : 1.6)));
       if (dxS !== 0) {
         for (let i = 0; i < SQ_TAIL.length; i++) {
           const p = SQ_TAIL[i];
@@ -674,14 +679,14 @@
           ctx.fillRect(p.x + dxS, p.y, 1, 1);
         }
       }
-      // ardilla: oreja y parpadeo
+      // ardilla: oreja y parpadeo (más atenta si el cursor se acerca)
       const sqEarP = ((ta + 1.1) % 5.3 + 5.3) % 5.3;
-      if (sqEarP < 0.15) {
+      if (sqEarP < 0.15 || sqNear) {
         ctx.fillStyle = M('#a75c40');
         ctx.fillRect(SQ_EAR.x, SQ_EAR.y - 1, 1, 1);
       }
       const blinkP = ((ta + 1.4) % 3.6 + 3.6) % 3.6;
-      if (blinkP < 0.12) {
+      if (blinkP < 0.12 || (sqNear && blinkP < 0.4)) {
         ctx.fillStyle = M('#bd8c5d');
         ctx.fillRect(SQ_EYE.x, SQ_EYE.y, 1, 1);
       }
