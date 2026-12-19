@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REGALO = path.join(SITE, 'regalo');
+const BOSQUE_PATH = path.join(REGALO, 'bosque-base.js');
 
 function makeCtx(canvas) {
   const calls = [];
@@ -67,7 +68,7 @@ function loadBosque() {
     console,
   };
   const context = vm.createContext(sandbox);
-  const code = fs.readFileSync(path.join(REGALO, 'bosque-base.js'), 'utf8');
+  const code = fs.readFileSync(BOSQUE_PATH, 'utf8');
   new vm.Script(code, { filename: 'bosque-base.js' }).runInContext(context);
   return sandbox.window.REGALO;
 }
@@ -80,15 +81,38 @@ function renderCalls(R, t, still, env) {
 
 const ENV = { night: 0, rain: 0, fog: 0, wind: 0.3, motes: 0 };
 const ZONES = {
-  pajaros: { x0: 240, x1: 322, y0: 0, y1: 112 },
   ciervo: { x0: 140, x1: 174, y0: 100, y1: 124 },
   ardilla: { x0: 72, x1: 90, y0: 121, y1: 139 },
 };
+const W = 384;
+// antiguas cajas de las siluetas de pájaro horneadas en el arte base
+const BIRD_BOXES = [
+  { x0: 270, x1: 278, y0: 43, y1: 49 },
+  { x0: 289, x1: 297, y0: 61, y1: 67 },
+];
 
 function fillsIn(calls, z) {
   return calls
     .filter((c) => c[0] === 'fillRect' && c[1] >= z.x0 && c[1] <= z.x1 && c[2] >= z.y0 && c[2] <= z.y1)
     .map((c) => c.slice(1).join(','));
+}
+
+function artFromSource() {
+  const src = fs.readFileSync(BOSQUE_PATH, 'utf8');
+  const grab = (name) => {
+    const m = src.match(new RegExp("const " + name + " = '([^']+)';"));
+    if (!m) throw new Error('literal ' + name + ' no encontrado');
+    return m[1];
+  };
+  const palB64 = grab('PAL_B64');
+  const idxB64 = grab('IDX_B64');
+  return {
+    src,
+    palB64,
+    idxB64,
+    pal: Buffer.from(palB64, 'base64'),
+    idx: Buffer.from(idxB64, 'base64'),
+  };
 }
 
 let R;
@@ -98,15 +122,13 @@ beforeAll(() => {
 });
 
 describe('escena · animación determinista de fauna', () => {
-  it('mueve pájaros, ciervo y ardilla entre t=10 y t=10.6', () => {
+  it.each(Object.entries(ZONES))('mueve %s entre t=10 y t=10.6', (name, z) => {
     const a = renderCalls(R, 10, false, ENV);
     const b = renderCalls(R, 10.6, false, ENV);
-    for (const [name, z] of Object.entries(ZONES)) {
-      const fa = fillsIn(a, z);
-      const fb = fillsIn(b, z);
-      expect(fa.length, `${name} sin dibujo en t=10`).toBeGreaterThan(0);
-      expect(fa, `${name} no cambia entre t=10 y t=10.6`).not.toEqual(fb);
-    }
+    const fa = fillsIn(a, z);
+    const fb = fillsIn(b, z);
+    expect(fa.length, `${name} sin dibujo en t=10`).toBeGreaterThan(0);
+    expect(fa, `${name} no cambia entre t=10 y t=10.6`).not.toEqual(fb);
   });
 
   it('still congela por completo la animación para cualquier t', () => {
@@ -123,5 +145,36 @@ describe('escena · animación determinista de fauna', () => {
       const src = fs.readFileSync(path.join(REGALO, file), 'utf8');
       expect(src, file).not.toMatch(/Math\.random\s*\(/);
     }
+  });
+});
+
+describe('escena · arte base sin pájaros', () => {
+  it('conserva el tamaño del índice y la paleta embebidos', () => {
+    const { idx, pal, idxB64, palB64 } = artFromSource();
+    expect(idx.length).toBe(82944);
+    expect(pal.length).toBe(768);
+    expect(idxB64.length).toBe(110592);
+    expect(palB64.length).toBe(1024);
+  });
+
+  it('no quedan píxeles de silueta de pájaro en el arte embebido', () => {
+    const { idx, pal } = artFromSource();
+    const isBird = (i) => pal[i * 3] + pal[i * 3 + 1] + pal[i * 3 + 2] < 520;
+    const found = [];
+    for (const box of BIRD_BOXES) {
+      for (let y = box.y0; y <= box.y1; y++) {
+        for (let x = box.x0; x <= box.x1; x++) {
+          const i = idx[y * W + x];
+          if (isBird(i)) found.push({ x, y, pal: i });
+        }
+      }
+    }
+    expect(found, `píxeles oscuros en las cajas de pájaros: ${JSON.stringify(found.slice(0, 8))}`).toEqual([]);
+  });
+
+  it('el código de bosque-base.js no conserva restos de pájaros', () => {
+    const { src } = artFromSource();
+    expect(src).not.toMatch(/BIRD|birdPose|eraseBakedBirds|isBirdC/i);
+    expect(src).not.toMatch(/p[aá]jar/i);
   });
 });
