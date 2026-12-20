@@ -1,0 +1,256 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REGALO = path.join(SITE, 'regalo');
+const SRC = Object.fromEntries(
+  ['mundo-letras.js', 'mundo-nota.js', 'mundo-hd.js'].map((f) => [f, fs.readFileSync(path.join(REGALO, f), 'utf8')]),
+);
+
+/* ---------- DOM mínimo para la nota ---------- */
+function makeDoc() {
+  const doc = {
+    listeners: {},
+    activeElement: null,
+    body: null,
+    createElement(tag) {
+      return makeElement(doc, tag);
+    },
+    addEventListener(type, fn) {
+      (doc.listeners[type] || (doc.listeners[type] = [])).push(fn);
+    },
+    removeEventListener(type, fn) {
+      doc.listeners[type] = (doc.listeners[type] || []).filter((f) => f !== fn);
+    },
+    fire(type, event) {
+      for (const fn of [...(doc.listeners[type] || [])]) fn(event);
+    },
+  };
+  doc.body = makeElement(doc, 'body');
+  doc.activeElement = doc.body;
+  return doc;
+}
+
+function makeElement(doc, tag) {
+  const el = {
+    ownerDocument: doc,
+    tagName: String(tag).toUpperCase(),
+    id: '',
+    className: '',
+    hidden: false,
+    textContent: '',
+    style: {},
+    attrs: {},
+    children: [],
+    parentNode: null,
+    listeners: {},
+    classList: {
+      add(name) {
+        if (!el.className.split(/\s+/).includes(name)) el.className = (el.className + ' ' + name).trim();
+      },
+      remove(name) {
+        el.className = el.className.split(/\s+/).filter((n) => n && n !== name).join(' ');
+      },
+      contains(name) {
+        return el.className.split(/\s+/).includes(name);
+      },
+    },
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      el.children = el.children.filter((c) => c !== child);
+      child.parentNode = null;
+      return child;
+    },
+    remove() {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    },
+    setAttribute(name, value) {
+      el.attrs[name] = String(value);
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null;
+    },
+    addEventListener(type, fn) {
+      (el.listeners[type] || (el.listeners[type] = [])).push(fn);
+    },
+    removeEventListener(type, fn) {
+      el.listeners[type] = (el.listeners[type] || []).filter((f) => f !== fn);
+    },
+    focus() {
+      doc.activeElement = el;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    closest() {
+      return null;
+    },
+  };
+  return el;
+}
+
+function boot(keys, extra = {}) {
+  const sandbox = {
+    console,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    Date,
+    RegExp,
+    Error,
+    Map,
+    Set,
+    isFinite,
+    isNaN,
+    parseInt,
+    parseFloat,
+    ...extra,
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.REGALO = {};
+  const context = vm.createContext(sandbox);
+  for (const key of keys) vm.runInContext(SRC[key], context, { filename: key });
+  return sandbox;
+}
+
+function findClass(el, name) {
+  if (String(el.className || '').split(/\s+/).includes(name)) return el;
+  for (const c of el.children || []) {
+    const hit = findClass(c, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function textOf(el) {
+  const out = [];
+  if (el.textContent) out.push(el.textContent);
+  for (const c of el.children || []) out.push(textOf(c));
+  return out.join(' ');
+}
+
+describe('mundo-letras.js · borradores de la Fase 2', () => {
+  it('tiene las tres notas, en español, sin fechas ni Math.random', () => {
+    const R = boot(['mundo-letras.js']).REGALO;
+    expect(R.mundoLetras).toBeTruthy();
+    for (const clave of ['picnic', 'cofre', 'piedra']) {
+      const n = R.mundoLetras[clave];
+      expect(n).toBeTruthy();
+      expect(n.titulo.length).toBeGreaterThan(3);
+      expect(n.texto.length).toBeGreaterThan(40);
+    }
+    const todo = JSON.stringify(R.mundoLetras);
+    expect(todo).toMatch(/Mariana|M \+ R|claro|bosque|taza|libro|cofre/i);
+    expect(todo).not.toMatch(/\b(19|20)\d{2}\b/);
+    expect(todo).not.toMatch(/\b(the|and|with|love|dear|from)\b/i);
+    expect(/Math\.random\s*\(/.test(SRC['mundo-letras.js'])).toBe(false);
+  });
+});
+
+describe('mundo-nota.js · nota de papel accesible', () => {
+  it('abre con foco en Cerrar, cierra con Escape y devuelve el foco', () => {
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js'], { document: doc }).REGALO;
+    let cerradas = 0;
+    const api = R.mundoNota.init({ root, reduced: false, onClose: () => cerradas++ });
+    expect(root.children.length).toBe(1);
+    const section = root.children[0];
+    expect(section.hidden).toBe(true);
+    expect(section.getAttribute('role')).toBe('dialog');
+    expect(section.getAttribute('aria-modal')).toBe('true');
+    expect(section.getAttribute('aria-labelledby')).toBe('mundo-nota-titulo');
+
+    const prev = makeElement(doc, 'canvas');
+    doc.activeElement = prev;
+    api.open({ letras: R.mundoLetras.picnic });
+    expect(api.isOpen()).toBe(true);
+    expect(section.hidden).toBe(false);
+    expect(textOf(section)).toContain(R.mundoLetras.picnic.titulo);
+    expect(textOf(section)).toContain(R.mundoLetras.picnic.texto.slice(0, 12));
+    const btn = findClass(section, 'mundo-nota__cerrar');
+    expect(btn).toBeTruthy();
+    expect(doc.activeElement).toBe(btn);
+
+    let prevenido = 0;
+    doc.fire('keydown', {
+      key: 'Escape',
+      preventDefault() {
+        prevenido++;
+      },
+    });
+    expect(prevenido).toBe(1);
+    expect(cerradas).toBe(1);
+    expect(api.isOpen()).toBe(false);
+    expect(section.hidden).toBe(true);
+    expect(doc.activeElement).toBe(prev);
+  });
+
+  it('cierra al pulsar el velo o el botón y destroy retira la sección', () => {
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js'], { document: doc }).REGALO;
+    let cerradas = 0;
+    const api = R.mundoNota.init({ root, reduced: true, onClose: () => cerradas++ });
+    const section = root.children[0];
+    expect(section.className).toContain('mundo-nota--reduced');
+
+    api.open({ letras: R.mundoLetras.cofre });
+    const velo = findClass(section, 'mundo-nota__velo');
+    for (const fn of [...(velo.listeners.click || [])]) fn({ target: velo });
+    expect(cerradas).toBe(1);
+    expect(api.isOpen()).toBe(false);
+
+    api.open({ letras: R.mundoLetras.piedra });
+    const btn = findClass(section, 'mundo-nota__cerrar');
+    for (const fn of [...(btn.listeners.click || [])]) fn({ preventDefault() {} });
+    expect(cerradas).toBe(2);
+    expect(api.isOpen()).toBe(false);
+
+    api.destroy();
+    expect(root.children.length).toBe(0);
+  });
+
+  it('no usa innerHTML, Math.random ni deja texto en reposo', () => {
+    expect(/innerHTML\s*=/.test(SRC['mundo-nota.js'])).toBe(false);
+    expect(/Math\.random\s*\(/.test(SRC['mundo-nota.js'])).toBe(false);
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js'], { document: doc }).REGALO;
+    R.mundoNota.init({ root, reduced: false, onClose: () => {} });
+    expect(findClass(root.children[0], 'mundo-nota__texto')).toBeFalsy();
+  });
+});
+
+describe('mundo-hd.js · secretos del claro', () => {
+  it('expone API, es inerte sin imagen y no usa Math.random/console.log', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    expect(R.mundoVivo).toBeTruthy();
+    for (const fn of ['init', 'update', 'drawBase', 'drawAire', 'pointerDown', 'state']) {
+      expect(typeof R.mundoVivo[fn]).toBe('function');
+    }
+    const api = R.mundoVivo.init({ root: null, fondo: null, reduced: false });
+    expect(api).toBeTruthy();
+    expect(api.pointerDown(10, 10, 'mouse')).toBe(false);
+    expect(() => api.update(0.02, 4.2, { night: 0 }, { inside: false }, { still: true })).not.toThrow();
+    expect(() => api.drawBase({}, 4.2, {}, null, 1440, 810)).not.toThrow();
+    expect(() => api.drawAire({}, 4.2, {}, null, 1440, 810)).not.toThrow();
+    expect(api.state()).toHaveProperty('hoverPiedra');
+    expect(/Math\.random\s*\(/.test(SRC['mundo-hd.js'])).toBe(false);
+    expect(/console\.log\s*\(/.test(SRC['mundo-hd.js'])).toBe(false);
+  });
+});

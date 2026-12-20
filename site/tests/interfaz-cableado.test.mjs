@@ -22,6 +22,9 @@ describe('Cableado de regalo (interfaz)', () => {
       'brujula.js',
       'isla.js',
       'ambiente.js',
+      'mundo-letras.js',
+      'mundo-nota.js',
+      'mundo-hd.js',
       'regalo.js',
     ]);
     // vida-anclas.js debe ir antes de vida.js (REQ-02)
@@ -60,5 +63,15 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(CSS).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.velo\s*\{[^}]*transition-duration:/);
     expect(CSS).toMatch(/\.isla\s*\{[^}]*pointer-events:\s*none;/);
     expect(CSS).toMatch(/\.isla__hit\s*\{[^}]*pointer-events:\s*auto;/);
+  });
+
+  it('T-20: la nota del claro tiene papel centrado, cierre accesible y sin scroll', () => {
+    expect(CSS).toContain('.mundo-nota');
+    expect(CSS).toMatch(/\.mundo-nota\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
+    expect(CSS).toMatch(/\.mundo-nota__velo\s*\{[^}]*display:\s*flex;/);
+    expect(CSS).toMatch(/\.mundo-nota__papel\s*\{[^}]*overflow:\s*hidden;/);
+    expect(CSS).toMatch(/\.mundo-nota__papel\s*\{[^}]*max-height:/);
+    expect(CSS).toMatch(/\.mundo-nota__cerrar\s*\{[^}]*min-width:/);
+    expect(CSS).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.mundo-nota__papel/);
   });
 });

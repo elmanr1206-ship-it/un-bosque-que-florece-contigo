@@ -192,12 +192,24 @@
     }
 
     let islaApi = null;
+    let mundoVivo = null;
     try {
       islaApi = R.isla.init({ root: islaRoot, scale: 2, reduced: cfg.reduced });
     } catch (e) {
       islaApi = null;
     }
     R.brujula.init({});
+    if (R.mundoVivo && typeof R.mundoVivo.init === 'function') {
+      try {
+        mundoVivo = R.mundoVivo.init({
+          root: document.getElementById('regalo'),
+          fondo: fondoImg,
+          reduced: cfg.reduced,
+        });
+      } catch (e) {
+        mundoVivo = null;
+      }
+    }
 
     /* ---------- encaje en pantalla y escala ---------- */
     let fit = 1;
@@ -384,7 +396,13 @@
       firstGesture();
       updatePointer(e);
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
+      if (e.target && e.target.closest && e.target.closest('.mundo-nota')) return;
       if (!pointer.inside) return;
+      // T-20: piedra, cofre y picnic abren su nota y consumen el gesto
+      if (mundoVivo && mundoVivo.pointerDown(pointer.x, pointer.y, pointer.type)) {
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
       const r = R.brujula.pointerDown(pointer.x, pointer.y, pointer.type);
       if (r && r.consumed) {
         if (r.item) pick(r.item);
@@ -585,6 +603,8 @@
       R.vida.update(dt, t, snap, lvl);
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
       if (R.ambiente) R.ambiente.update(dtReal, snap);
+      // T-20: secretos del claro (piedra, farol, picnic, constelaciones)
+      if (mundoVivo) mundoVivo.update(dtReal, t, snap, pointer, cfg);
 
       // fotograma lógico 384×216
       const t0 = performance.now();
@@ -620,8 +640,10 @@
         sctx.imageSmoothingQuality = 'high';
         sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
         aplicarGrado(sctx, bgCanvas, snap, screenCv.width, screenCv.height);
+        if (mundoVivo) mundoVivo.drawBase(sctx, t, snap, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+        if (mundoVivo) mundoVivo.drawAire(sctx, t, snap, pointer, screenCv.width, screenCv.height);
       } else if (escalaFina) {
         // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
         // ×2 (768×432 → 1536×864) y remate bilineal 1.25× al lienzo real;
@@ -671,6 +693,7 @@
       paletas: R.paletas,
       vida: R.vida,
       brujula: R.brujula,
+      mundoVivo: mundoVivo,
       isla: islaApi,
       pick: pickArg,
       layout,
@@ -719,6 +742,7 @@
           escala: escalaFina ? 'fina' : 'nitida',
           screenW: screenCv.width,
           screenH: screenCv.height,
+          claro: mundoVivo ? mundoVivo.state() : null,
           isla: islaApi ? islaApi.status() : null,
         };
       },
