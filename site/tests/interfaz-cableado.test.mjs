@@ -14,6 +14,7 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(srcs).toEqual([
       '../propuestas/engine.js',
       'bosque-base.js',
+      'base-nueva.js',
       'paletas.js',
       'mundo.js',
       'vida-anclas.js',
