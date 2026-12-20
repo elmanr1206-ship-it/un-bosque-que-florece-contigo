@@ -31,20 +31,8 @@ function makeCtx(log) {
         });
       }
     },
-    save() {
-      log.transformOps.push('save');
-    },
-    restore() {
-      log.transformOps.push('restore');
-    },
-    translate(x, y) {
-      log.transformOps.push(['translate', x, y]);
-      if (log.orden) log.orden.push('translate');
-    },
-    scale(x, y) {
-      log.transformOps.push(['scale', x, y]);
-      if (log.orden) log.orden.push('scale');
-    },
+    save() {},
+    restore() {},
     getImageData(x, y, w, h) {
       return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
     },
@@ -73,27 +61,11 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     brujulaLayout: 0,
     brujulaUpdate: 0,
     brujulaDraw: 0,
-    brujulaDown: [],
     paletasInit: 0,
     canvasContexts: [],
     drawImage: [],
     putImageData: [],
-    transformOps: [],
-    orden: [],
-    caminoInit: [],
-    caminoUpdate: [],
-    caminoDraw: [],
-    caminoDown: [],
-    caminoMove: [],
-    caminoUp: [],
-    caminoCancel: 0,
-    caminoLeave: 0,
-    vidaDown: [],
-    vidaMove: [],
-    vidaLeave: 0,
   };
-  let caminoDownResult = false;
-  let caminoCam = { x: 192, y: 108, zoom: 1, activa: false };
   let nextRaf = 1;
   const rafQueue = new Map();
   const cancelled = [];
@@ -219,17 +191,10 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     },
     draw() {
       calls.vidaDraw++;
-      calls.orden.push('vida');
     },
-    pointerMove(x, y) {
-      calls.vidaMove.push([x, y]);
-    },
-    pointerLeave() {
-      calls.vidaLeave++;
-    },
-    pointerDown(x, y) {
-      calls.vidaDown.push([x, y]);
-    },
+    pointerMove() {},
+    pointerLeave() {},
+    pointerDown() {},
   };
 
   const brujula = {
@@ -245,8 +210,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     draw() {
       calls.brujulaDraw++;
     },
-    pointerDown(x, y, tipo) {
-      calls.brujulaDown.push([x, y, tipo]);
+    pointerDown() {
       return false;
     },
   };
@@ -272,69 +236,20 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     },
   };
 
-  const camino = {
-    init(opts) {
-      calls.caminoInit.push(opts);
-    },
-    update(dt, dtReal, t, s, ptr) {
-      calls.caminoUpdate.push({ dt, dtReal, t, snap: s, ptr: ptr ? { x: ptr.x, y: ptr.y, inside: ptr.inside, type: ptr.type } : null });
-    },
-    draw() {
-      calls.caminoDraw.push(calls.vidaDraw);
-    },
-    pointerDown(x, y, tipo) {
-      calls.caminoDown.push([x, y, tipo]);
-      return caminoDownResult;
-    },
-    pointerMove(x, y) {
-      calls.caminoMove.push([x, y]);
-    },
-    pointerUp(x, y) {
-      calls.caminoUp.push([x, y]);
-    },
-    pointerCancel() {
-      calls.caminoCancel++;
-    },
-    pointerLeave() {
-      calls.caminoLeave++;
-    },
-    state() {
-      return { etapa: 0 };
-    },
-    openLetter() {
-      return false;
-    },
-    closeLetter() {
-      return false;
-    },
-    camera() {
-      return caminoCam;
-    },
-  };
-
   const bosque = {
     bg: {},
     render(fctx, t, still) {
       calls.render.push({ t, still });
-      calls.orden.push('render');
       clock.now += 2;
     },
   };
 
   const ambiente = {
-    start() {},
     update(dt, s) {
       calls.ambienteUpdate.push({ dt, snap: s });
     },
-    sfx() {
-      return false;
-    },
-    setDuck() {
-      return 1;
-    },
   };
 
-  const windowListeners = {};
   const sandbox = {
     console,
     Math,
@@ -363,9 +278,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     matchMedia(sel) {
       return { matches: !!reduce && String(sel).includes('reduce') };
     },
-    addEventListener(type, fn) {
-      (windowListeners[type] || (windowListeners[type] = [])).push(fn);
-    },
+    addEventListener() {},
     removeEventListener() {},
     setTimeout() {
       return nextTimer++;
@@ -380,7 +293,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
       cancelled.push(id);
       rafQueue.delete(id);
     },
-    REGALO: { paletas, mundo, vida, brujula, isla, bosque, ambiente, camino },
+    REGALO: { paletas, mundo, vida, brujula, isla, bosque, ambiente },
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -397,33 +310,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     for (const [, cb] of pending) cb(now);
   }
 
-  function fire(type, ev) {
-    for (const fn of [...(windowListeners[type] || [])]) fn(ev);
-  }
-
-  function setCaminoDown(result) {
-    caminoDownResult = result;
-  }
-
-  function setCaminoCam(cam) {
-    caminoCam = cam;
-  }
-
-  return {
-    sandbox,
-    R: sandbox.REGALO,
-    calls,
-    clock,
-    step,
-    fire,
-    rafQueue,
-    cancelled,
-    velo,
-    screenCv,
-    islaStatus,
-    setCaminoDown,
-    setCaminoCam,
-  };
+  return { sandbox, R: sandbox.REGALO, calls, clock, step, rafQueue, cancelled, velo, screenCv, islaStatus };
 }
 
 const Q_STILL = '?still=1&fade=0&hora=14&epoca=brisa&clima=despejado';
@@ -637,134 +524,5 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(up[up.length - 1].srcH).toBe(864);
     expect(up[up.length - 1].smoothing).toBe(true);
     expect(up[up.length - 1].quality).toBe('high');
-  });
-});
-
-describe('regalo.js · T-19 El camino de los girasoles (cableado)', () => {
-  const client = (lx, ly) => ({ cx: lx * 3.75, cy: ly * 3.75 });
-
-  it('lee ?camino=<0..5> y ?carta=1 con valores por defecto seguros', () => {
-    const def = bootRegalo(Q_STILL);
-    expect(def.R.app.cfg.camino).toBe(0);
-    expect(def.R.app.cfg.carta).toBe(false);
-
-    const c3 = bootRegalo('?still=1&fade=0&camino=3&carta=1');
-    expect(c3.R.app.cfg.camino).toBe(3);
-    expect(c3.R.app.cfg.carta).toBe(true);
-
-    const hi = bootRegalo('?still=1&fade=0&camino=9');
-    expect(hi.R.app.cfg.camino).toBe(5);
-    const lo = bootRegalo('?still=1&fade=0&camino=-4');
-    expect(lo.R.app.cfg.camino).toBe(0);
-    const bad = bootRegalo('?still=1&fade=0&camino=abc');
-    expect(bad.R.app.cfg.camino).toBe(0);
-    expect(bad.R.app.cfg.carta).toBe(false);
-  });
-
-  it('inicializa camino con cfg e isla, lo expone en app/info y lo alimenta en cada fotograma', () => {
-    const { R, calls, step } = bootRegalo(Q_STILL);
-    expect(calls.caminoInit.length).toBe(1);
-    expect(calls.caminoInit[0].cfg).toBe(R.app.cfg);
-    expect(calls.caminoInit[0].isla).toBe(R.app.isla);
-    expect(R.app.camino).toBe(R.camino);
-    expect(R.app.info().camino).toEqual({ x: 192, y: 108, zoom: 1, activa: false });
-
-    for (const now of [1000, 1050, 1100]) step(now);
-    expect(calls.caminoUpdate.length).toBe(3);
-    expect(calls.caminoDraw.length).toBe(3);
-    for (const u of calls.caminoUpdate) {
-      expect(u.dt).toBe(0);
-      expect(u.dtReal).toBeGreaterThan(0);
-      expect(u.t).toBe(4.2);
-      expect(u.snap).toHaveProperty('wind');
-      expect(u.ptr).toHaveProperty('inside');
-    }
-    // se dibuja después de vida y antes que la brújula (que no se mueve con la cámara)
-    expect(calls.caminoDraw).toEqual([1, 2, 3]);
-    expect(calls.brujulaDraw).toBe(3);
-    const iVida = calls.orden.lastIndexOf('vida');
-    const iRender = calls.orden.lastIndexOf('render');
-    expect(iVida).toBeGreaterThan(iRender);
-  });
-
-  it('en modo vivo el bucle pasa dt real a camino y la cámara activa envuelve la escena', () => {
-    const { R, calls, step, setCaminoCam } = bootRegalo('?fade=0&hora=14&epoca=brisa&clima=despejado');
-    step(1000);
-    step(1050);
-    expect(calls.caminoUpdate[1].dt).toBeGreaterThan(0);
-    expect(calls.caminoUpdate[1].dt).toBeCloseTo(0.05, 5);
-    expect(calls.caminoDraw.length).toBe(2);
-
-    // en reposo no hay transformación de cámara
-    expect(calls.transformOps).not.toContain('save');
-
-    setCaminoCam({ x: 250, y: 140, zoom: 1.5, activa: true });
-    expect(R.app.info().camino.activa).toBe(true);
-    calls.transformOps.length = 0;
-    step(1100);
-    expect(calls.transformOps).toEqual([
-      'save',
-      ['translate', 192, 108],
-      ['scale', 1.5, 1.5],
-      ['translate', -250, -140],
-      'restore',
-    ]);
-    expect(calls.caminoDraw.length).toBe(3);
-
-    // al volver la cámara a reposo desaparece la transformación
-    setCaminoCam({ x: 192, y: 108, zoom: 1, activa: false });
-    calls.transformOps.length = 0;
-    step(1150);
-    expect(calls.transformOps).toEqual([]);
-  });
-
-  it('cede los gestos a camino sin quitar brújula ni vida; el sobre/ la carta consumen en exclusiva', () => {
-    const { calls, step, fire, setCaminoDown } = bootRegalo('?still=1&fade=0&hora=14&epoca=brisa&clima=despejado');
-    step(1000);
-    const p = client(60, 90);
-    const down = (extra = {}) => {
-      let prevented = 0;
-      fire('pointerdown', {
-        clientX: p.cx,
-        clientY: p.cy,
-        pointerType: 'mouse',
-        target: null,
-        cancelable: true,
-        preventDefault() {
-          prevented++;
-        },
-        ...extra,
-      });
-      return prevented;
-    };
-
-    // gesto normal: camino lo recibe y la brújula/vida siguen recibiendo el clic
-    setCaminoDown(true);
-    expect(down()).toBe(0);
-    expect(calls.caminoDown[0]).toEqual([60, 90, 'mouse']);
-    expect(calls.brujulaDown[0]).toEqual([60, 90, 'mouse']);
-    expect(calls.vidaDown[0]).toEqual([60, 90]);
-
-    // mover y soltar también llegan a camino
-    fire('pointermove', { clientX: client(72, 95).cx, clientY: client(72, 95).cy, pointerType: 'mouse' });
-    expect(calls.caminoMove[calls.caminoMove.length - 1]).toEqual([72, 95]);
-    expect(calls.vidaMove[calls.vidaMove.length - 1]).toEqual([72, 95]);
-    fire('pointerup', { clientX: p.cx, clientY: p.cy, pointerType: 'mouse', target: null });
-    expect(calls.caminoUp[calls.caminoUp.length - 1]).toEqual([60, 90]);
-
-    // cancelar/abandonar el puntero se avisa a camino
-    fire('pointercancel', {});
-    expect(calls.caminoCancel).toBe(1);
-    fire('blur', {});
-    expect(calls.caminoLeave).toBeGreaterThanOrEqual(1);
-
-    // si camino abre la carta (retorno 'carta'), se consume en exclusiva
-    setCaminoDown('carta');
-    const nDown = calls.brujulaDown.length;
-    const nVida = calls.vidaDown.length;
-    expect(down()).toBe(1);
-    expect(calls.caminoDown[calls.caminoDown.length - 1]).toEqual([60, 90, 'mouse']);
-    expect(calls.brujulaDown.length).toBe(nDown);
-    expect(calls.vidaDown.length).toBe(nVida);
   });
 });

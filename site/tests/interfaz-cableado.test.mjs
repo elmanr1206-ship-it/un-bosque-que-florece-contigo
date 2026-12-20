@@ -21,18 +21,8 @@ describe('Cableado de regalo (interfaz)', () => {
       'brujula.js',
       'isla.js',
       'ambiente.js',
-      'camino-letras.js',
-      'camino-estado.js',
-      'camino-arte.js',
-      'camino-carta.js',
-      'camino-escena.js',
       'regalo.js',
     ]);
-    // T-19: los módulos del camino se cargan tras vida/brújula/isla/ambiente y antes del bucle
-    for (const f of ['camino-letras.js', 'camino-estado.js', 'camino-arte.js', 'camino-carta.js', 'camino-escena.js']) {
-      expect(srcs.indexOf(f)).toBeGreaterThan(srcs.indexOf('ambiente.js'));
-      expect(srcs.indexOf(f)).toBeLessThan(srcs.indexOf('regalo.js'));
-    }
     // vida-anclas.js debe ir antes de vida.js (REQ-02)
     expect(srcs.indexOf('vida-anclas.js')).toBeLessThan(srcs.indexOf('vida.js'));
     expect(srcs.indexOf('bosque-base.js')).toBeLessThan(srcs.indexOf('paletas.js'));
@@ -69,24 +59,5 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(CSS).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.velo\s*\{[^}]*transition-duration:/);
     expect(CSS).toMatch(/\.isla\s*\{[^}]*pointer-events:\s*none;/);
     expect(CSS).toMatch(/\.isla__hit\s*\{[^}]*pointer-events:\s*auto;/);
-  });
-
-  it('T-19: estilos accesibles de la carta (velo, papel cálido, tinta azul, sin scroll, reduced-motion) y sin texto en el HTML', () => {
-    // la carta se crea en DOM al abrir, no en el HTML en reposo
-    expect(HTML).not.toMatch(/id="carta"/);
-    for (const sel of ['.carta', '.carta__velo', '.carta__papel', '.carta__titulo', '.carta__parrafo', '.carta__cerrar', '.carta__sello', '.carta__sr-only']) {
-      expect(CSS).toContain(sel);
-    }
-    expect(CSS).toMatch(/\.carta\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*90;/);
-    expect(CSS).toMatch(/\.carta\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
-    expect(CSS).toMatch(/\.carta__papel\s*\{[^}]*overflow:\s*hidden;/);
-    expect(CSS).toMatch(/\.carta__papel\s*\{[^}]*max-height:/);
-    // tinta azul sobre papel cálido
-    expect(CSS).toMatch(/\.carta__papel\s*\{[^}]*color:\s*#[0-9a-f]{3,8};/i);
-    expect(CSS).toMatch(/\.carta__titulo\s*\{[^}]*color:\s*#(?:1|2|3)[0-9a-f]{2,}/i);
-    expect(CSS).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.carta/);
-    // cualquier outline del CSS sigue siendo none
-    const outlines = [...CSS.matchAll(/outline\s*:\s*([^;]+);/g)].map((m) => m[1].trim());
-    expect(outlines.every((v) => v === 'none')).toBe(true);
   });
 });

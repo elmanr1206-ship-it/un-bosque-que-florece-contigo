@@ -152,17 +152,16 @@ describe('ambiente.js · paisaje sonoro sintetizado (T-15)', () => {
     expect(rec.contexts).toBe(1);
     expect(rec.resumes).toBe(1);
     expect(R.ambiente.active).toBe(true);
-    // viento, agua, lluvia, ráfaga y sus LFO arrancan sus fuentes en bucle
-    expect(rec.started.length).toBe(7); // 4 fuentes de ruido + 3 LFO
+    // viento, agua y lluvia arrancan sus fuentes en bucle
+    expect(rec.started.length).toBe(5); // 3 fuentes de ruido + 2 LFO
   });
 
   it('update() sigue el volumen de la isla y el estado del bosque', () => {
     const { R, rec } = bootAmbiente({ volume: 0.6 });
     R.ambiente.start();
-    // orden de creación: maestro, viento, LFO viento, agua, LFO agua, agua2,
-    // lluvia, llovizna, ráfaga, LFO ráfaga
-    expect(rec.gains.length).toBe(10);
-    const [masterGain, windGain, , waterGain, , water2Gain, rainGain, drizzleGain, gustGain] = rec.gains;
+    // orden de creación: maestro, viento, LFO viento, agua, LFO agua, lluvia
+    expect(rec.gains.length).toBe(6);
+    const [masterGain, windGain, , waterGain, , rainGain] = rec.gains;
     R.ambiente.update(0.1, SNAP_DRY);
     // maestro: 0.5 × volumen de la isla
     expect(masterGain.gain.value).toBeCloseTo(0.3, 6);
@@ -170,56 +169,12 @@ describe('ambiente.js · paisaje sonoro sintetizado (T-15)', () => {
     expect(windGain.gain.value).toBeCloseTo(0.025 + 0.11 * 0.625, 6);
     // agua: 0.04 + 0.02 × swell
     expect(waterGain.gain.value).toBeCloseTo(0.05, 6);
-    // sin lluvia, la capa de lluvia y la de llovizna quedan a cero
+    // sin lluvia, la capa de lluvia queda a cero
     expect(rainGain.gain.value).toBeCloseTo(0, 6);
-    expect(drizzleGain.gain.value).toBeCloseTo(0, 6);
-    expect(water2Gain.gain.value).toBeGreaterThan(0);
-    expect(gustGain.gain.value).toBeGreaterThan(0);
-    // y con lluvia sube la capa de lluvia; la llovizna tiene su propia capa
+    // y con lluvia sube
     R.ambiente.update(0.1, { ...SNAP_DRY, rain: 0.8, wind: 0.6 });
     expect(rainGain.gain.value).toBeCloseTo(0.104, 6);
     expect(windGain.gain.value).toBeCloseTo(0.025, 6);
-    R.ambiente.update(0.1, { ...SNAP_DRY, rain: 0.2, wind: 0.6 });
-    expect(rainGain.gain.value).toBeCloseTo(0.026, 6);
-    expect(drizzleGain.gain.value).toBeGreaterThan(0.01);
-    // con lluvia fuerte la llovizna cede protagonismo
-    R.ambiente.update(0.1, { ...SNAP_DRY, rain: 0.9, wind: 0.6 });
-    expect(drizzleGain.gain.value).toBeLessThan(0.01);
-  });
-
-  it('T-19: setDuck atenúa el ambiente y lo restaura; sin WebAudio es no-op', () => {
-    const { R, rec } = bootAmbiente({ volume: 0.6 });
-    const off = bootAmbiente({ audio: false });
-    expect(off.R.ambiente.setDuck(0.2, 0.4)).toBe(1);
-    expect(() => off.R.ambiente.sfx('flor')).not.toThrow();
-    expect(off.R.ambiente.sfx('flor')).toBe(false);
-    R.ambiente.start();
-    const masterGain = rec.gains[0];
-    R.ambiente.update(0.1, SNAP_DRY);
-    expect(masterGain.gain.value).toBeCloseTo(0.3, 6);
-    expect(R.ambiente.setDuck(0.2, 0.25)).toBeCloseTo(0.2, 6);
-    R.ambiente.update(0.1, SNAP_DRY);
-    expect(masterGain.gain.value).toBeCloseTo(0.3 * 0.2, 6);
-    // la última automatización del maestro lleva el tiempo indicado
-    const last = masterGain.gain.events[masterGain.gain.events.length - 1];
-    expect(last.type).toBe('target');
-    expect(last.tc).toBeCloseTo(0.25, 6);
-    R.ambiente.setDuck(1, 0.8);
-    R.ambiente.update(0.1, SNAP_DRY);
-    expect(masterGain.gain.value).toBeCloseTo(0.3, 6);
-  });
-
-  it('T-19: sfx sintetiza esporas, agua, semilla, aleteo, flor y sobre sin errores', () => {
-    const { R, rec } = bootAmbiente();
-    R.ambiente.start();
-    const beforeParams = rec.params.length;
-    const beforeStarted = rec.started.length;
-    for (const name of ['esporas', 'agua', 'semilla', 'aleteo', 'flor', 'sobre']) {
-      expect(R.ambiente.sfx(name, 0.8)).toBe(true);
-    }
-    expect(R.ambiente.sfx('desconocido')).toBe(false);
-    expect(rec.params.length).toBeGreaterThan(beforeParams);
-    expect(rec.started.length).toBeGreaterThan(beforeStarted);
   });
 
   it('de noche y sin lluvia/niebla programa grillos sin lanzar errores', () => {
