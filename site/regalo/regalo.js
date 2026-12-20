@@ -115,7 +115,9 @@
     const frame = document.createElement('canvas');
     frame.width = W;
     frame.height = H;
-    const fctx = frame.getContext('2d');
+    // T-17: fotograma lógico respaldado en CPU: getImageData deja de ser una
+    // lectura GPU síncrona cada frame (causa principal del tirón a 1920×1080).
+    const fctx = frame.getContext('2d', { willReadFrequently: true });
     fctx.imageSmoothingEnabled = false;
 
     const bgCanvas = document.createElement('canvas');
@@ -131,18 +133,18 @@
     let finaCtx = null;
     let finaImg = null;
     let finaPix = null;
-    let finaMid = null;
     let escalaFina = false;
 
     function prepararEscalaFina() {
       if (finaCv) return;
+      // T-17: un solo buffer 768×432 en vez de 1536×864; el remate 2.5× lo
+      // hace el drawImage suavizado hacia la pantalla.
       finaCv = document.createElement('canvas');
-      finaCv.width = W * 4;
-      finaCv.height = H * 4;
+      finaCv.width = W * 2;
+      finaCv.height = H * 2;
       finaCtx = finaCv.getContext('2d', { alpha: false });
-      finaImg = finaCtx.getImageData(0, 0, W * 4, H * 4);
+      finaImg = finaCtx.getImageData(0, 0, W * 2, H * 2);
       finaPix = new Uint32Array(finaImg.data.buffer);
-      finaMid = new Uint32Array(W * 2 * H * 2);
     }
 
     /* ---------- escena base + módulos ---------- */
@@ -554,12 +556,12 @@
       // pantalla
       sctx.globalAlpha = 1;
       if (escalaFina) {
-        // 384×216 → Scale2x → 768×432 → Scale2x → 1536×864, y remate suavizado
-        // hasta el tamaño real del lienzo (1920×1080 = 1.25×).
+        // T-17: una sola pasada Scale2x (384×216 → 768×432) y remate bilineal
+        // 2.5× hasta el lienzo real (1920×1080); conserva contornos y baja el
+        // coste por frame ~4× frente a las dos pasadas + remate 1.25×.
         prepararEscalaFina();
         const src = fctx.getImageData(0, 0, W, H);
-        escala2x(new Uint32Array(src.data.buffer), W, H, finaMid);
-        escala2x(finaMid, W * 2, H * 2, finaPix);
+        escala2x(new Uint32Array(src.data.buffer), W, H, finaPix);
         finaCtx.putImageData(finaImg, 0, 0);
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';

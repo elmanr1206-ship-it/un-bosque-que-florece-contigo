@@ -185,6 +185,10 @@
     cooldown: 0,
     orb: 0,
     started: false,
+    // T-17: curiosidad anclada y suavizada (ox/oy) y envolvente de danza
+    ox: 0,
+    oy: 0,
+    groove: 0,
   };
   const ptr = {
     x: -99,
@@ -992,13 +996,17 @@
       fox.idle = Math.max(0, fox.idle - dt * 0.5);
     }
 
-    // luciérnagas: danza en espiral si las rodeas despacio
+    // T-17: luciérnagas — danza en espiral solo si las rodeas despacio.
+    // La curiosidad se calcula sobre el ancla fija (nunca sobre la posición
+    // móvil de las luciérnagas) y se suaviza en ox/oy: acercar o mover el
+    // cursor las atrae sin realimentar la órbita ni provocar saltos.
     flyState.cooldown = Math.max(0, flyState.cooldown - dt);
-    const mfx = (flies[0].x + flies[1].x) / 2;
-    const mfy = (flies[0].y + flies[1].y) / 2;
-    const pd = Math.hypot(ptr.x - mfx, ptr.y - mfy);
-    if (ptr.inside && pd > 8 && pd < 42) {
-      const a = Math.atan2(ptr.y - mfy, ptr.x - mfx);
+    const lc = anclas.luciernagas;
+    const ax = lc.centro[0];
+    const ay = lc.centro[1];
+    const dAnchor = ptr.inside ? Math.hypot(ptr.x - ax, ptr.y - ay) : 999;
+    if (ptr.inside && dAnchor > 16 && dAnchor < 44) {
+      const a = Math.atan2(ptr.y - ay, ptr.x - ax);
       if (!flyState.started) {
         flyState.started = true;
         flyState.lastA = a;
@@ -1007,28 +1015,44 @@
       while (dA > Math.PI) dA -= TAU;
       while (dA < -Math.PI) dA += TAU;
       flyState.lastA = a;
-      if (Math.abs(dA) < 0.45) flyState.turn += dA;
+      if (Math.abs(dA) > 0.02 && Math.abs(dA) < 0.35) flyState.turn += dA;
       else flyState.turn *= 0.7;
       flyState.turn *= Math.exp(-dt * 0.35);
       if (Math.abs(flyState.turn) > 5.2 && flyState.cooldown <= 0) {
         flyState.dance = 1;
         flyState.cooldown = 16;
         flyState.turn = 0;
-        for (let i = 0; i < 4; i++) spore(mfx + (rnd() * 12 - 6), mfy - 4 - rnd() * 6, 0, -4, 1.6, 3);
+        for (let i = 0; i < 4; i++) spore(ax + (rnd() * 12 - 6), ay - 4 - rnd() * 6, 0, -4, 1.6, 3);
       }
     } else {
       flyState.started = false;
       flyState.turn *= Math.exp(-dt * 0.5);
     }
     flyState.dance = Math.max(0, flyState.dance - dt / 9);
-    const orbitSpeed = 0.9 + flyState.dance * 2.6;
+    // envolvente suavizada de la danza: coreografía calma, sin latigazos
+    flyState.groove = clamp01(
+      flyState.groove + (flyState.dance - flyState.groove) * Math.min(1, dt * 3.2),
+    );
+    // atracción: radio fijo alrededor del ancla y tope de 12 px lógicos
+    let tx = 0;
+    let ty = 0;
+    if (ptr.inside && dAnchor < 46) {
+      const pull = Math.min(12, (46 - dAnchor) * 0.42);
+      const k = pull / Math.max(1, dAnchor);
+      tx = (ptr.x - ax) * k;
+      ty = (ptr.y - ay) * k;
+    }
+    const sk = 1 - Math.exp(-Math.max(0, dt) * 2.8);
+    flyState.ox += (tx - flyState.ox) * sk;
+    flyState.oy += (ty - flyState.oy) * sk;
+    const groove = flyState.groove;
+    const orbitSpeed = 0.9 + groove * 1.15;
     flyState.orb += dt * orbitSpeed;
-    const lc = anclas.luciernagas;
-    // T-15: luciérnagas curiosas — su órbita se acerca al cursor cuando está cerca
-    const cx = lc.centro[0] + Math.sin(t * 0.21) * 8 + (ptr.inside && pd < 44 ? ((ptr.x - mfx) / Math.max(1, pd)) * (44 - pd) * 0.5 : 0);
-    const cy = lc.centro[1] + Math.cos(t * 0.17) * 5 + (ptr.inside && pd < 44 ? ((ptr.y - mfy) / Math.max(1, pd)) * (44 - pd) * 0.4 : 0) - flyState.dance * 12 * smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
-    const rad = lc.radio * 0.7 + Math.sin(t * 0.6) * 4 + flyState.dance * 9;
-    const lift = flyState.dance * 10;
+    const liftEnv = smooth(Math.sin(clamp01(1 - flyState.dance) * Math.PI));
+    const cx = ax + Math.sin(t * 0.21) * 8 + flyState.ox;
+    const cy = ay + Math.cos(t * 0.17) * 5 + flyState.oy - groove * 5 * liftEnv;
+    const rad = lc.radio * 0.7 + Math.sin(t * 0.6) * 4 + groove * 2.5;
+    const lift = groove * 3;
     for (let i = 0; i < flies.length; i++) {
       const f = flies[i];
       const a = flyState.orb + i * Math.PI * 0.9;
