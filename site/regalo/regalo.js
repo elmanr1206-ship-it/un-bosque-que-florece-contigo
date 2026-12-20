@@ -22,10 +22,11 @@
     return v < 0 ? 0 : v > 1 ? 1 : v;
   }
 
-  /* ---------- escala fina a pantalla completa (Scale2x/EPX ×2) ----------
+  /* ---------- escala fina a pantalla completa (Scale2x/EPX + remate) ----------
      A partir de 4.5× (p. ej. 1920×1080) el nearest de 5 px se ve como un
-     mosaico de bloques. Scale2x duplica contornos con detalle y el remate
-     suavizado cubre el 1.25× restante; ventana y retrato siguen nítidos. */
+     mosaico de bloques. Scale2x duplica contornos con detalle (768×432), una
+     ampliación nítida ×2 (1536×864) mantiene el filo y el remate bilineal
+     cubre el 1.25× restante hasta pantalla; ventana y retrato siguen nítidos. */
   const ESCALA_FINA_DESDE = 4.5;
 
   function escalaFinaActiva(fit, portrait) {
@@ -133,18 +134,26 @@
     let finaCtx = null;
     let finaImg = null;
     let finaPix = null;
+    let finaUpCv = null;
+    let finaUpCtx = null;
     let escalaFina = false;
 
     function prepararEscalaFina() {
       if (finaCv) return;
-      // T-17: un solo buffer 768×432 en vez de 1536×864; el remate 2.5× lo
-      // hace el drawImage suavizado hacia la pantalla.
+      // T-18: buffer Scale2x 768×432, ampliación nítida ×2 a 1536×864 y remate
+      // bilineal 1.25× a pantalla; una sola pasada Scale2x conserva la fluidez
+      // de T-17 sin el estirado directo 2.5× que se veía borroso.
       finaCv = document.createElement('canvas');
       finaCv.width = W * 2;
       finaCv.height = H * 2;
       finaCtx = finaCv.getContext('2d', { alpha: false });
       finaImg = finaCtx.getImageData(0, 0, W * 2, H * 2);
       finaPix = new Uint32Array(finaImg.data.buffer);
+      finaUpCv = document.createElement('canvas');
+      finaUpCv.width = W * 4;
+      finaUpCv.height = H * 4;
+      finaUpCtx = finaUpCv.getContext('2d', { alpha: false });
+      finaUpCtx.imageSmoothingEnabled = false;
     }
 
     /* ---------- escena base + módulos ---------- */
@@ -556,16 +565,18 @@
       // pantalla
       sctx.globalAlpha = 1;
       if (escalaFina) {
-        // T-17: una sola pasada Scale2x (384×216 → 768×432) y remate bilineal
-        // 2.5× hasta el lienzo real (1920×1080); conserva contornos y baja el
-        // coste por frame ~4× frente a las dos pasadas + remate 1.25×.
+        // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
+        // ×2 (768×432 → 1536×864) y remate bilineal 1.25× al lienzo real;
+        // mantiene el detalle de T-16 con el coste por frame de T-17.
         prepararEscalaFina();
         const src = fctx.getImageData(0, 0, W, H);
         escala2x(new Uint32Array(src.data.buffer), W, H, finaPix);
         finaCtx.putImageData(finaImg, 0, 0);
+        finaUpCtx.imageSmoothingEnabled = false;
+        finaUpCtx.drawImage(finaCv, 0, 0, W * 4, H * 4);
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
-        sctx.drawImage(finaCv, 0, 0, screenCv.width, screenCv.height);
+        sctx.drawImage(finaUpCv, 0, 0, screenCv.width, screenCv.height);
       } else {
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
