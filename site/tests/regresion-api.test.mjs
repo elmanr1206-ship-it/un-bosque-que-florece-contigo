@@ -26,6 +26,8 @@ function makeCtx(log) {
           dy,
           dw,
           dh,
+          smoothing: !!this.imageSmoothingEnabled,
+          quality: this.imageSmoothingQuality || null,
         });
       }
     },
@@ -496,7 +498,7 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(tall.R.app.info().escala).toBe('nitida');
   });
 
-  it('escala fina: lectura del fotograma en CPU (willReadFrequently) y un solo Scale2x 768×432', () => {
+  it('escala fina: lectura del fotograma en CPU, un solo Scale2x 768×432 y ampliación nítida ×2 antes del remate 1.25×', () => {
     const full = bootRegalo(Q_STILL, { vw: 1920, vh: 1080 });
     full.step(1000);
     expect(full.R.app.perf().frames).toBe(1);
@@ -505,12 +507,22 @@ describe('regalo.js · API y bucle (regresión)', () => {
       (c) => c.cv.width === W && c.cv.height === H && c.opts && c.opts.willReadFrequently === true,
     );
     expect(logicos.length).toBeGreaterThanOrEqual(2);
-    // El único buffer intermedio es 768×432 (una pasada Scale2x); el remate 2.5× es del drawImage
+    // El único buffer intermedio con putImageData es 768×432 (una pasada Scale2x);
+    // la ampliación a 1536×864 la hace un drawImage sin suavizado (vecino más cercano)
     expect(full.calls.putImageData).toContainEqual([768, 432]);
     expect(full.calls.putImageData.some(([w, h]) => w === 1536 && h === 864)).toBe(false);
+    const nitida = full.calls.drawImage.filter(
+      (d) => d.srcW === 768 && d.srcH === 432 && d.dw === 1536 && d.dh === 864,
+    );
+    expect(nitida.length).toBeGreaterThan(0);
+    expect(nitida[nitida.length - 1].smoothing).toBe(false);
+    // El remate final a pantalla parte de 1536×864 (1.25× a 1920×1080) con bilineal high:
+    // así no se estira directamente 768×432 a 2.5× (que se veía borroso)
     const up = full.calls.drawImage.filter((d) => d.dw === 1920 && d.dh === 1080);
     expect(up.length).toBeGreaterThan(0);
-    expect(up[up.length - 1].srcW).toBe(768);
-    expect(up[up.length - 1].srcH).toBe(432);
+    expect(up[up.length - 1].srcW).toBe(1536);
+    expect(up[up.length - 1].srcH).toBe(864);
+    expect(up[up.length - 1].smoothing).toBe(true);
+    expect(up[up.length - 1].quality).toBe('high');
   });
 });
