@@ -403,6 +403,104 @@ describe('vida · animación perceptible', () => {
     ).toBe(true);
   });
 
+  it('luciérnagas: el cursor cercano las atrae con suavidad, sin realimentación ni danza accidental', () => {
+    const vida = boot();
+    const night = snap({
+      night: 1,
+      hour: 22,
+      weights: { seca: 0, brisa: 0, lluvia: 0, remanso: 0.5 },
+    });
+    const dt = 1 / 24;
+    let t = 0;
+    const step = () => {
+      t += dt;
+      vida.update(dt, t, night, 0);
+      return vida.state();
+    };
+    // asentar la órbita antes de medir
+    for (let i = 0; i < 24; i++) step();
+    let prev = vida.state().flies.map((f) => [f.x, f.y]);
+    let maxSpeed = 0;
+    const measure = () => {
+      const st = vida.state();
+      for (let i = 0; i < st.flies.length; i++) {
+        const sp = Math.hypot(st.flies[i].x - prev[i][0], st.flies[i].y - prev[i][1]) / dt;
+        if (sp > maxSpeed) maxSpeed = sp;
+      }
+      prev = st.flies.map((f) => [f.x, f.y]);
+      return st;
+    };
+    // acercamiento pausado desde la derecha hasta el borde del enjambre
+    let st = vida.state();
+    for (let i = 1; i <= 30; i++) {
+      const u = i / 30;
+      vida.pointerMove(330 + (268 - 330) * u, 146);
+      step();
+      st = measure();
+    }
+    expect(maxSpeed).toBeLessThan(100);
+    // mano temblorosa junto a las luciérnagas (sin rodearlas)
+    for (let i = 0; i < 72; i++) {
+      vida.pointerMove(270 + Math.sin(i * 1.7) * 4, 146 + Math.sin(i * 2.3) * 3);
+      step();
+      st = measure();
+    }
+    expect(maxSpeed).toBeLessThan(100);
+    expect(st.flyState.dance).toBe(0);
+    expect(typeof st.flyState.ox).toBe('number');
+    expect(typeof st.flyState.oy).toBe('number');
+    expect(typeof st.flyState.groove).toBe('number');
+    expect(Math.abs(st.flyState.ox)).toBeLessThanOrEqual(12);
+    expect(Math.abs(st.flyState.oy)).toBeLessThanOrEqual(12);
+    expect(Math.hypot(st.flyState.ox, st.flyState.oy)).toBeGreaterThan(0.5);
+    // al retirar el cursor, el centro vuelve a su ancla suavemente
+    for (let i = 0; i < 60; i++) {
+      vida.pointerMove(360, 146);
+      step();
+      st = measure();
+    }
+    expect(maxSpeed).toBeLessThan(100);
+    expect(Math.hypot(st.flyState.ox, st.flyState.oy)).toBeLessThan(1.5);
+  });
+
+  it('luciérnagas: rodearlas despacio activa la danza calma (dance=1, giro suave)', () => {
+    const vida = boot();
+    const night = snap({
+      night: 1,
+      hour: 22,
+      weights: { seca: 0, brisa: 0, lluvia: 0, remanso: 0.5 },
+    });
+    const dt = 1 / 24;
+    let t = 0;
+    for (let i = 0; i < 12; i++) {
+      t += dt;
+      vida.update(dt, t, night, 0);
+    }
+    let prev = vida.state().flies.map((f) => [f.x, f.y]);
+    let maxDanceSpeed = 0;
+    let sawDance = false;
+    for (let i = 0; i < 96; i++) {
+      const a = i * 0.16;
+      vida.pointerMove(262 + Math.cos(a) * 38, 146 + Math.sin(a) * 32);
+      t += dt;
+      vida.update(dt, t, night, 0);
+      const st = vida.state();
+      if (st.flyState.dance > 0.5) {
+        sawDance = true;
+        for (let j = 0; j < st.flies.length; j++) {
+          const sp = Math.hypot(st.flies[j].x - prev[j][0], st.flies[j].y - prev[j][1]) / dt;
+          if (sp > maxDanceSpeed) maxDanceSpeed = sp;
+        }
+      }
+      prev = st.flies.map((f) => [f.x, f.y]);
+    }
+    expect(sawDance).toBe(true);
+    expect(vida.state().flyState.dance).toBeGreaterThan(0.5);
+    expect(vida.state().flyState.groove).toBeGreaterThan(0.2);
+    expect(vida.state().flyState.groove).toBeLessThanOrEqual(1);
+    expect(maxDanceSpeed).toBeLessThan(100);
+  });
+
   it('flores: abren de día, cierran de noche y se mecen', () => {
     const vida = boot();
     const day = snap();

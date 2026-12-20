@@ -9,7 +9,7 @@ const REGALO_SRC = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8
 const W = 384;
 const H = 216;
 
-function makeCtx() {
+function makeCtx(log) {
   return {
     imageSmoothingEnabled: true,
     globalAlpha: 1,
@@ -17,13 +17,26 @@ function makeCtx() {
     fillStyle: '#000',
     clearRect() {},
     fillRect() {},
-    drawImage() {},
+    drawImage(src, dx, dy, dw, dh) {
+      if (log) {
+        log.drawImage.push({
+          srcW: src && src.width,
+          srcH: src && src.height,
+          dx,
+          dy,
+          dw,
+          dh,
+        });
+      }
+    },
     save() {},
     restore() {},
     getImageData(x, y, w, h) {
       return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
     },
-    putImageData() {},
+    putImageData(img) {
+      if (log) log.putImageData.push([img.width, img.height]);
+    },
   };
 }
 
@@ -47,14 +60,25 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     brujulaUpdate: 0,
     brujulaDraw: 0,
     paletasInit: 0,
+    canvasContexts: [],
+    drawImage: [],
+    putImageData: [],
   };
   let nextRaf = 1;
   const rafQueue = new Map();
   const cancelled = [];
   let nextTimer = 1;
 
-  const screenCv = { width: W, height: H, style: {}, getContext: () => makeCtx() };
-  const motaCv = { width: 17, height: 17, style: {}, getContext: () => makeCtx() };
+  const screenCv = {
+    width: W,
+    height: H,
+    style: {},
+    getContext(type, opts) {
+      calls.canvasContexts.push({ cv: screenCv, type, opts: opts || null });
+      return makeCtx(calls);
+    },
+  };
+  const motaCv = { width: 17, height: 17, style: {}, getContext: () => makeCtx(calls) };
   const velo = { style: {}, classList: { add() {} }, addEventListener() {} };
   const islaRoot = { style: {} };
   const docEl = { style: {}, addEventListener() {} };
@@ -74,7 +98,16 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     },
     createElement(tag) {
       if (tag === 'canvas') {
-        return { width: 0, height: 0, style: {}, getContext: () => makeCtx() };
+        const cv = {
+          width: 0,
+          height: 0,
+          style: {},
+          getContext(type, opts) {
+            calls.canvasContexts.push({ cv, type, opts: opts || null });
+            return makeCtx(calls);
+          },
+        };
+        return cv;
       }
       return { style: {} };
     },
@@ -461,5 +494,23 @@ describe('regalo.js · API y bucle (regresión)', () => {
     const tall = bootRegalo(Q_STILL, { vw: 500, vh: 1000 });
     expect(tall.R.app.info().fit).toBeGreaterThan(4.5);
     expect(tall.R.app.info().escala).toBe('nitida');
+  });
+
+  it('escala fina: lectura del fotograma en CPU (willReadFrequently) y un solo Scale2x 768×432', () => {
+    const full = bootRegalo(Q_STILL, { vw: 1920, vh: 1080 });
+    full.step(1000);
+    expect(full.R.app.perf().frames).toBe(1);
+    // El lienzo lógico 384×216 del fotograma se lee cada frame en CPU, igual que bgCanvas
+    const logicos = full.calls.canvasContexts.filter(
+      (c) => c.cv.width === W && c.cv.height === H && c.opts && c.opts.willReadFrequently === true,
+    );
+    expect(logicos.length).toBeGreaterThanOrEqual(2);
+    // El único buffer intermedio es 768×432 (una pasada Scale2x); el remate 2.5× es del drawImage
+    expect(full.calls.putImageData).toContainEqual([768, 432]);
+    expect(full.calls.putImageData.some(([w, h]) => w === 1536 && h === 864)).toBe(false);
+    const up = full.calls.drawImage.filter((d) => d.dw === 1920 && d.dh === 1080);
+    expect(up.length).toBeGreaterThan(0);
+    expect(up[up.length - 1].srcW).toBe(768);
+    expect(up[up.length - 1].srcH).toBe(432);
   });
 });
