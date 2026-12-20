@@ -143,6 +143,50 @@ function textOf(el) {
   return out.join(' ');
 }
 
+/* Contexto 2D mínimo que registra los colores realmente pintados. */
+function makeCtx() {
+  const gradiente = { addColorStop() {} };
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalCompositeOperation: 'source-over',
+    lineCap: 'butt',
+    fills: [],
+    strokes: [],
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    clip() {},
+    ellipse() {},
+    moveTo() {},
+    lineTo() {},
+    bezierCurveTo() {},
+    createRadialGradient() {
+      return gradiente;
+    },
+    createLinearGradient() {
+      return gradiente;
+    },
+    fillRect() {
+      ctx.fills.push(String(ctx.fillStyle));
+    },
+    stroke() {
+      ctx.strokes.push(String(ctx.strokeStyle));
+    },
+  };
+  return ctx;
+}
+
+function alfaDe(estilos, rgb) {
+  const prefijo = 'rgba(' + rgb + ',';
+  for (const estilo of estilos) {
+    if (estilo.startsWith(prefijo)) return parseFloat(estilo.slice(prefijo.length));
+  }
+  return NaN;
+}
+
 describe('mundo-letras.js · borradores de la Fase 2', () => {
   it('tiene las tres notas, en español, sin fechas ni Math.random', () => {
     const R = boot(['mundo-letras.js']).REGALO;
@@ -252,5 +296,32 @@ describe('mundo-hd.js · secretos del claro', () => {
     expect(api.state()).toHaveProperty('hoverPiedra');
     expect(/Math\.random\s*\(/.test(SRC['mundo-hd.js'])).toBe(false);
     expect(/console\.log\s*\(/.test(SRC['mundo-hd.js'])).toBe(false);
+  });
+
+  it('dibuja Géminis y Piscis de noche y los enciende con el cursor', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    const api = R.mundoVivo.init({ root: null, fondo: {}, reduced: false });
+    const snap = { night: 1, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+    const fuera = { x: 20, y: 20, inside: true };
+    const dentro = { x: 273, y: 30, inside: true };
+
+    api.update(0.02, 4.2, snap, fuera, { still: true });
+    const reposo = makeCtx();
+    api.drawAire(reposo, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(reposo.strokes, '244, 231, 196')).toBeCloseTo(0.26, 3);
+    expect(alfaDe(reposo.strokes, '198, 224, 255')).toBeCloseTo(0.26, 3);
+
+    api.update(0.02, 4.2, snap, dentro, { still: true });
+    const hover = makeCtx();
+    api.drawAire(hover, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(hover.strokes, '244, 231, 196')).toBeCloseTo(0.62, 3);
+    expect(alfaDe(hover.strokes, '198, 224, 255')).toBeCloseTo(0.62, 3);
+
+    const diaSnap = { ...snap, night: 0 };
+    api.update(0.02, 4.2, diaSnap, dentro, { still: true });
+    const dia = makeCtx();
+    api.drawAire(dia, 4.2, diaSnap, null, 1440, 810);
+    expect(alfaDe(dia.strokes, '244, 231, 196')).toBeNaN();
+    expect(alfaDe(dia.strokes, '198, 224, 255')).toBeNaN();
   });
 });

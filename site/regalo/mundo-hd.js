@@ -1,9 +1,9 @@
 /* El claro · vida de los detalles en alta resolución (T-20, fase 2).
    Se dibuja sobre la foto base nativa y debajo/encima de la capa viva de
    384×216: brillo de la piedra con el color de la estación, farol que
-   parpadea y se refleja en el agua, vapor del picnic, constelación de
-   corazón al caer la noche y notas de papel al tocar piedra, cofre o
-   picnic. Determinista (sin Math.random) y sin texto en reposo. */
+   parpadea y se refleja en el agua, vapor del picnic, las constelaciones
+   de Géminis y Piscis al caer la noche y notas de papel al tocar piedra,
+   cofre o picnic. Determinista (sin Math.random) y sin texto en reposo. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -24,7 +24,7 @@
     };
   }
 
-  /* ---------- cielo: estrellas y corazón (coordenadas lógicas 384×216) ---------- */
+  /* ---------- cielo: estrellas, Géminis y Piscis (coordenadas 384×216) ---------- */
   const ESTRELLAS = [];
   const rs = rng(0x5eed20);
   for (let i = 0; i < 56; i++) {
@@ -38,13 +38,63 @@
     });
   }
 
-  const CORAZON = [];
-  for (let i = 0; i < 12; i++) {
-    const th = (i / 12) * TAU;
-    const hx = 16 * Math.pow(Math.sin(th), 3);
-    const hy = 13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th);
-    CORAZON.push({ x: 292 + hx * 0.8, y: 35 - hy * 0.8 });
-  }
+  /* Dos constelaciones pequeñas: Géminis (dos figuras que se dan la mano)
+     y Piscis (dos peces unidos por el cordel), en coordenadas lógicas. */
+  const GEMINIS = [
+    { x: 267, y: 18, s: 1.1 }, // Pólux
+    { x: 266, y: 25, s: 0.7 },
+    { x: 271, y: 31, s: 0.9 }, // mano izquierda
+    { x: 266, y: 38, s: 0.7 },
+    { x: 263, y: 46, s: 0.7 },
+    { x: 279, y: 17, s: 1.1 }, // Cástor
+    { x: 280, y: 25, s: 0.7 },
+    { x: 275, y: 31, s: 0.9 }, // mano derecha
+    { x: 280, y: 38, s: 0.7 },
+    { x: 283, y: 44, s: 0.7 },
+  ];
+  const GEMINIS_EDGES = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 4],
+    [5, 6],
+    [6, 7],
+    [7, 8],
+    [8, 9],
+    [2, 7],
+  ];
+
+  const PISCES = [
+    { x: 289, y: 34, s: 0.8 }, // pez norte
+    { x: 293, y: 32, s: 0.9 },
+    { x: 296, y: 35, s: 0.8 },
+    { x: 293, y: 38, s: 0.7 },
+    { x: 290, y: 40, s: 0.6 }, // cordel
+    { x: 294, y: 44, s: 0.6 },
+    { x: 299, y: 47, s: 0.6 },
+    { x: 303, y: 49, s: 0.7 },
+    { x: 306, y: 50, s: 0.8 }, // pez oeste
+    { x: 310, y: 48, s: 0.9 },
+    { x: 313, y: 51, s: 0.8 },
+    { x: 309, y: 54, s: 0.7 },
+    { x: 316, y: 55, s: 0.6 },
+  ];
+  const PISCES_EDGES = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 0],
+    [3, 4],
+    [4, 5],
+    [5, 6],
+    [6, 7],
+    [7, 8],
+    [8, 9],
+    [9, 10],
+    [10, 11],
+    [11, 8],
+    [10, 12],
+  ];
 
   const POLEN = [];
   const rp = rng(0x51ac);
@@ -87,7 +137,7 @@
     const dentro = !!(ptr && ptr.inside);
     hoverPiedra = dentro && Math.hypot(ptr.x - PIEDRA.x, ptr.y - PIEDRA.y) < 28;
     const noche = snap && typeof snap.night === 'number' ? snap.night : 0;
-    hoverCielo = dentro && ptr.x > 232 && ptr.x < 320 && ptr.y >= 0 && ptr.y < 98 && noche > 0.22;
+    hoverCielo = dentro && ptr.x > 228 && ptr.x < 332 && ptr.y >= 0 && ptr.y < 100 && noche > 0.22;
   }
 
   function abrir(clave) {
@@ -136,6 +186,51 @@
     ctx.restore();
   }
 
+  function constelacion(ctx, t, k, puntos, aristas, rgb, vis, hover) {
+    if (vis < 0.02) return;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < puntos.length; i++) {
+      cx += puntos[i].x;
+      cy += puntos[i].y;
+    }
+    cx /= puntos.length;
+    cy /= puntos.length;
+
+    // halo muy tenue para que las estrellas se asienten en el cielo
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const radio = (12 + (hover ? 3 : 0)) * k;
+    const halo = ctx.createRadialGradient(cx * k, cy * k, 0, cx * k, cy * k, radio);
+    halo.addColorStop(0, 'rgba(' + rgb + ',' + (0.05 * vis * (hover ? 1.6 : 1)).toFixed(3) + ')');
+    halo.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(cx * k - radio, cy * k - radio, radio * 2, radio * 2);
+    ctx.restore();
+
+    // líneas finas: apenas visibles en reposo, se encienden con el cursor
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (vis * (hover ? 0.62 : 0.26)).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, 0.3 * k);
+    ctx.beginPath();
+    for (let i = 0; i < aristas.length; i++) {
+      const a = puntos[aristas[i][0]];
+      const b = puntos[aristas[i][1]];
+      ctx.moveTo(a.x * k, a.y * k);
+      ctx.lineTo(b.x * k, b.y * k);
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < puntos.length; i++) {
+      const p = puntos[i];
+      const tw = 0.75 + 0.25 * Math.sin(t * 1.4 + i * 1.9);
+      const a = vis * (hover ? 0.95 : 0.62) * p.s * tw;
+      if (a <= 0.02) continue;
+      const size = Math.max(1.2, p.s * k);
+      ctx.fillStyle = 'rgba(' + rgb + ',' + a.toFixed(3) + ')';
+      ctx.fillRect(p.x * k - size / 2, p.y * k - size / 2, size, size);
+    }
+  }
+
   function estrellas(ctx, t, snap, k) {
     const noche = clamp01(snap.night || 0);
     const lluvia = clamp01(snap.rain || 0);
@@ -166,26 +261,9 @@
       ctx.fillRect(s.x * k - size / 2, s.y * k - size / 2, size, size);
     }
 
-    // constelación de corazón: líneas tenues y vértices brillantes; se enciende
-    // al pasar el cursor por el cielo nocturno.
-    const linea = vis * (hoverCielo ? 0.7 : 0.32);
-    ctx.strokeStyle = 'rgba(190, 220, 255,' + linea.toFixed(3) + ')';
-    ctx.lineWidth = Math.max(1, 0.35 * k);
-    ctx.beginPath();
-    for (let i = 0; i < CORAZON.length; i++) {
-      const p = CORAZON[i];
-      if (i === 0) ctx.moveTo(p.x * k, p.y * k);
-      else ctx.lineTo(p.x * k, p.y * k);
-    }
-    ctx.closePath();
-    ctx.stroke();
-    for (let i = 0; i < CORAZON.length; i++) {
-      const p = CORAZON[i];
-      const a = vis * (hoverCielo ? 0.95 : 0.7);
-      const size = Math.max(1.5, 1.05 * k);
-      ctx.fillStyle = 'rgba(240, 248, 255,' + a.toFixed(3) + ')';
-      ctx.fillRect(p.x * k - size / 2, p.y * k - size / 2, size, size);
-    }
+    // Géminis y Piscis: pequeñas, tenues, y se encienden al pasar por el cielo
+    constelacion(ctx, t, k, GEMINIS, GEMINIS_EDGES, '244, 231, 196', vis, hoverCielo);
+    constelacion(ctx, t, k, PISCES, PISCES_EDGES, '198, 224, 255', vis, hoverCielo);
 
     // estrella fugaz ocasional (determinista, cada ~11 s)
     const ciclo = Math.floor(t / 11);
