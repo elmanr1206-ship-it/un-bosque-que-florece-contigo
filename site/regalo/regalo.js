@@ -97,10 +97,6 @@
     if (out.weather && WEATHERS.indexOf(out.weather) < 0) out.weather = null;
     if (out.bias !== 'nino' && out.bias !== 'nina' && out.bias !== 'neutro') out.bias = null;
     if (out.hour != null) out.hour = ((out.hour % 24) + 24) % 24;
-    // T-19: carril del camino de los girasoles (0 = bosque intacto, 5 = sobre)
-    const cam = num('camino');
-    out.camino = cam == null ? 0 : Math.round(clamp(cam, 0, 5));
-    out.carta = flag('carta', false);
     return out;
   }
 
@@ -185,14 +181,6 @@
       islaApi = R.isla.init({ root: islaRoot, scale: 2, reduced: cfg.reduced });
     } catch (e) {
       islaApi = null;
-    }
-    // T-19: el camino de los girasoles se engancha tras la isla y antes de la brújula
-    if (R.camino) {
-      try {
-        R.camino.init({ cfg: cfg, isla: islaApi });
-      } catch (e) {
-        /* sin camino: el bosque sigue intacto */
-      }
     }
     R.brujula.init({});
 
@@ -338,7 +326,6 @@
       }
       if (inside) R.vida.pointerMove(pointer.x, pointer.y);
       else R.vida.pointerLeave();
-      if (inside && R.camino) R.camino.pointerMove(pointer.x, pointer.y);
     }
 
     function leavePointer() {
@@ -346,7 +333,6 @@
       pointer.sx = -999;
       pointer.sy = -999;
       R.vida.pointerLeave();
-      if (R.camino) R.camino.pointerLeave();
     }
 
     /* ---------- pantalla completa y ambiente al primer gesto ---------- */
@@ -384,13 +370,6 @@
       updatePointer(e);
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
       if (!pointer.inside) return;
-      // T-19: el camino recibe el gesto antes que brújula y vida; solo la
-      // carta abierta consume el clic en exclusiva.
-      const caminoR = R.camino ? R.camino.pointerDown(pointer.x, pointer.y, pointer.type) : false;
-      if (caminoR === 'carta') {
-        if (e.cancelable) e.preventDefault();
-        return;
-      }
       const r = R.brujula.pointerDown(pointer.x, pointer.y, pointer.type);
       if (r && r.consumed) {
         if (r.item) pick(r.item);
@@ -400,14 +379,9 @@
       R.vida.pointerDown(pointer.x, pointer.y);
     });
     window.addEventListener('pointerup', (e) => {
-      if (e && typeof e.clientX === 'number') updatePointer(e);
-      if (R.camino) R.camino.pointerUp(pointer.x, pointer.y);
       if (e.pointerType === 'touch') leavePointer();
     });
-    window.addEventListener('pointercancel', () => {
-      if (R.camino) R.camino.pointerCancel();
-      leavePointer();
-    });
+    window.addEventListener('pointercancel', leavePointer);
     document.documentElement.addEventListener('pointerleave', leavePointer);
     window.addEventListener('blur', leavePointer);
     window.addEventListener('resize', layout);
@@ -564,15 +538,6 @@
       if (islaApi) islaApi.tick(dtReal, snap, t);
       const lvl = islaApi ? islaApi.level() : 0;
       R.vida.update(dt, t, snap, lvl);
-      // T-19: el camino avanza con el reloj (quieto en still) y recibe el puntero
-      if (R.camino) {
-        R.camino.update(cfg.still ? 0 : dtReal, dtReal, t, snap, {
-          x: pointer.x,
-          y: pointer.y,
-          inside: pointer.inside,
-          type: pointer.type,
-        });
-      }
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
       if (R.ambiente) R.ambiente.update(dtReal, snap);
 
@@ -595,19 +560,6 @@
         ptr: pointer.inside ? { x: pointer.x, y: pointer.y } : null,
       });
       R.vida.draw(fctx, t, snap, virt);
-      // T-19: camino entre vida y brújula; la cámara del momento envuelve solo
-      // la capa del camino (brújula y HUD siguen fijos).
-      const cam = R.camino && R.camino.camera ? R.camino.camera() : null;
-      if (cam && cam.activa) {
-        fctx.save();
-        fctx.translate(192, 108);
-        fctx.scale(cam.zoom, cam.zoom);
-        fctx.translate(-cam.x, -cam.y);
-        if (R.camino) R.camino.draw(fctx, t, snap, virt);
-        fctx.restore();
-      } else if (R.camino) {
-        R.camino.draw(fctx, t, snap, virt);
-      }
       R.brujula.draw(fctx, snap);
 
       // pantalla
@@ -661,7 +613,6 @@
       paletas: R.paletas,
       vida: R.vida,
       brujula: R.brujula,
-      camino: R.camino || null,
       isla: islaApi,
       pick: pickArg,
       layout,
@@ -710,7 +661,6 @@
           escala: escalaFina ? 'fina' : 'nitida',
           screenW: screenCv.width,
           screenH: screenCv.height,
-          camino: R.camino && R.camino.camera ? R.camino.camera() : null,
           isla: islaApi ? islaApi.status() : null,
         };
       },
