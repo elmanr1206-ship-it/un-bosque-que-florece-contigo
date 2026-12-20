@@ -39,52 +39,68 @@
     });
   }
 
-  /* Dos constelaciones pequeñas: Géminis (dos figuras que se dan la mano)
-     y Piscis (dos peces unidos por el cordel), en coordenadas lógicas. */
-  const GEMINIS = [
-    { x: 267, y: 18, s: 1.1 }, // Pólux
-    { x: 266, y: 25, s: 0.7 },
-    { x: 271, y: 31, s: 0.9 }, // mano izquierda
-    { x: 266, y: 38, s: 0.7 },
-    { x: 263, y: 46, s: 0.7 },
-    { x: 279, y: 17, s: 1.1 }, // Cástor
-    { x: 280, y: 25, s: 0.7 },
-    { x: 275, y: 31, s: 0.9 }, // mano derecha
-    { x: 280, y: 38, s: 0.7 },
-    { x: 283, y: 44, s: 0.7 },
+  /* Géminis y Piscis reales: estrellas (RA/Dec J2000) y líneas del "stick
+     figure" del catálogo de constelaciones de d3-celestial. Se proyectan al
+     cielo lógico 384×216 con el norte arriba y el este a la izquierda, y se
+     encajan sin deformar dentro de la abertura del dosel (elipse 292,45
+     42×45) para que ningún astro quede cortado. */
+  const GEMINIS_ESTRELLAS = [
+    { ra: 93.7194, dec: 22.5068, s: 0.75 }, // η Propus
+    { ra: 95.7401, dec: 22.5136, s: 0.75 }, // μ Tejat
+    { ra: 100.983, dec: 25.1311, s: 0.85 }, // ε Mebsuta
+    { ra: 107.7849, dec: 30.2452, s: 0.7 }, // τ
+    { ra: 113.6494, dec: 31.8883, s: 1.15 }, // α Cástor
+    { ra: 116.329, dec: 28.0262, s: 1.2 }, // β Pólux
+    { ra: 113.9806, dec: 26.8957, s: 0.7 }, // υ
+    { ra: 110.0307, dec: 21.9823, s: 0.85 }, // δ Wasat
+    { ra: 106.0272, dec: 20.5703, s: 0.8 }, // ζ Mekbuda
+    { ra: 99.4279, dec: 16.3993, s: 0.95 }, // γ Alhena
+    { ra: 101.3224, dec: 12.8956, s: 0.75 }, // ξ
+    { ra: 109.5232, dec: 16.5404, s: 0.75 }, // λ
   ];
   const GEMINIS_EDGES = [
     [0, 1],
     [1, 2],
     [2, 3],
     [3, 4],
+    [4, 5],
     [5, 6],
     [6, 7],
     [7, 8],
     [8, 9],
-    [2, 7],
+    [9, 10],
+    [7, 11],
   ];
 
-  const PISCES = [
-    { x: 289, y: 34, s: 0.8 }, // pez norte
-    { x: 293, y: 32, s: 0.9 },
-    { x: 296, y: 35, s: 0.8 },
-    { x: 293, y: 38, s: 0.7 },
-    { x: 290, y: 40, s: 0.6 }, // cordel
-    { x: 294, y: 44, s: 0.6 },
-    { x: 299, y: 47, s: 0.6 },
-    { x: 303, y: 49, s: 0.7 },
-    { x: 306, y: 50, s: 0.8 }, // pez oeste
-    { x: 310, y: 48, s: 0.9 },
-    { x: 313, y: 51, s: 0.8 },
-    { x: 309, y: 54, s: 0.7 },
-    { x: 316, y: 55, s: 0.6 },
+  const PISCES_ESTRELLAS = [
+    { ra: 18.4373, dec: 24.5837, s: 0.8 }, // η (círculo del pez oeste)
+    { ra: 17.9152, dec: 30.0896, s: 0.85 }, // γ
+    { ra: 19.8666, dec: 27.2641, s: 0.8 }, // θ
+    { ra: 17.8634, dec: 21.0347, s: 0.75 }, // ι
+    { ra: 22.8709, dec: 15.3458, s: 0.75 }, // λ
+    { ra: 26.3485, dec: 9.1577, s: 0.75 }, // κ
+    { ra: 30.5118, dec: 2.7638, s: 1.05 }, // α Alrescha (el nudo)
+    { ra: 28.389, dec: 3.1875, s: 0.7 }, // ο
+    { ra: 25.3579, dec: 5.4876, s: 0.75 }, // ξ
+    { ra: 22.5463, dec: 6.1438, s: 0.75 }, // ν
+    { ra: 18.4329, dec: 7.5754, s: 0.75 }, // ε
+    { ra: 15.7359, dec: 7.8901, s: 0.75 }, // δ
+    { ra: 12.1706, dec: 7.5851, s: 0.75 }, // ω
+    { ra: -0.1721, dec: 6.8633, s: 0.7 },
+    { ra: -5.0123, dec: 5.6263, s: 0.7 },
+    { ra: -8.0079, dec: 6.379, s: 0.7 },
+    { ra: -9.9142, dec: 5.3813, s: 0.7 },
+    { ra: -10.7086, dec: 3.2823, s: 0.7 },
+    { ra: -8.2669, dec: 1.2556, s: 0.7 },
+    { ra: -4.4883, dec: 1.78, s: 0.7 },
+    { ra: -3.402, dec: 3.4868, s: 0.7 },
+    { ra: -14.0308, dec: 3.82, s: 0.7 }, // cola del pez del este
   ];
   const PISCES_EDGES = [
     [0, 1],
     [1, 2],
-    [2, 3],
-    [3, 0],
+    [2, 0],
+    [0, 3],
     [3, 4],
     [4, 5],
     [5, 6],
@@ -93,9 +109,49 @@
     [8, 9],
     [9, 10],
     [10, 11],
-    [11, 8],
-    [10, 12],
+    [11, 12],
+    [12, 13],
+    [13, 14],
+    [14, 15],
+    [15, 16],
+    [16, 17],
+    [17, 18],
+    [18, 19],
+    [19, 20],
+    [20, 14],
+    [17, 21],
   ];
+
+  /* Proyecta RA/Dec al cielo (norte arriba, este a la izquierda) y encaja el
+     resultado, sin deformar, dentro de una caja lógica. */
+  function esculpir(estrellas, caja) {
+    let raMin = Infinity;
+    let raMax = -Infinity;
+    let decMin = Infinity;
+    let decMax = -Infinity;
+    for (let i = 0; i < estrellas.length; i++) {
+      const e = estrellas[i];
+      if (e.ra < raMin) raMin = e.ra;
+      if (e.ra > raMax) raMax = e.ra;
+      if (e.dec < decMin) decMin = e.dec;
+      if (e.dec > decMax) decMax = e.dec;
+    }
+    const spanX = Math.max(1e-6, raMax - raMin);
+    const spanY = Math.max(1e-6, decMax - decMin);
+    const esc = Math.min(caja.w / spanX, caja.h / spanY);
+    const x0 = caja.x + (caja.w - spanX * esc) / 2;
+    const y0 = caja.y + (caja.h - spanY * esc) / 2;
+    return estrellas.map(function (e) {
+      return {
+        x: x0 + (raMax - e.ra) * esc,
+        y: y0 + (decMax - e.dec) * esc,
+        s: e.s,
+      };
+    });
+  }
+
+  const GEMINIS = esculpir(GEMINIS_ESTRELLAS, { x: 259, y: 19, w: 26, h: 22 });
+  const PISCES = esculpir(PISCES_ESTRELLAS, { x: 266, y: 46, w: 50, h: 33 });
 
   const POLEN = [];
   const rp = rng(0x51ac);
@@ -508,6 +564,16 @@
     };
   }
 
+  /* Puntos ya proyectados al cielo (para tests/QA); solo lectura. */
+  function constelaciones() {
+    return {
+      geminis: GEMINIS,
+      geminisAristas: GEMINIS_EDGES,
+      pisces: PISCES,
+      piscesAristas: PISCES_EDGES,
+    };
+  }
+
   const api = {
     init: init,
     update: update,
@@ -515,6 +581,7 @@
     drawAire: drawAire,
     pointerDown: pointerDown,
     state: state,
+    constelaciones: constelaciones,
   };
 
   R.mundoVivo = api;

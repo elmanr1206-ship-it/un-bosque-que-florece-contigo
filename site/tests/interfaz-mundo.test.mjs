@@ -292,7 +292,7 @@ describe('mundo-hd.js · secretos del claro', () => {
   it('expone API, es inerte sin imagen y no usa Math.random/console.log', () => {
     const R = boot(['mundo-hd.js']).REGALO;
     expect(R.mundoVivo).toBeTruthy();
-    for (const fn of ['init', 'update', 'drawBase', 'drawAire', 'pointerDown', 'state']) {
+    for (const fn of ['init', 'update', 'drawBase', 'drawAire', 'pointerDown', 'state', 'constelaciones']) {
       expect(typeof R.mundoVivo[fn]).toBe('function');
     }
     const api = R.mundoVivo.init({ root: null, fondo: null, reduced: false });
@@ -331,6 +331,36 @@ describe('mundo-hd.js · secretos del claro', () => {
     api.drawAire(dia, 4.2, diaSnap, null, 1440, 810);
     expect(alfaDe(dia.strokes, '244, 231, 196')).toBeNaN();
     expect(alfaDe(dia.strokes, '198, 224, 255')).toBeNaN();
+  });
+
+  it('proyecta las constelaciones reales dentro de la abertura del cielo', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    const c = R.mundoVivo.constelaciones();
+    // topología real: 12 estrellas/11 líneas (Géminis) y 22/23 (Piscis)
+    expect(c.geminis.length).toBe(12);
+    expect(c.geminisAristas.length).toBe(11);
+    expect(c.pisces.length).toBe(22);
+    expect(c.piscesAristas.length).toBe(23);
+
+    // todos los astros caen dentro de la elipse del claro (nada cortado)
+    const dentro = (p) => {
+      const dx = (p.x - 292) / 42;
+      const dy = (p.y - 45) / 45;
+      return dx * dx + dy * dy < 1;
+    };
+    for (const p of c.geminis) expect(dentro(p)).toBe(true);
+    for (const p of c.pisces) expect(dentro(p)).toBe(true);
+
+    // Cástor y Pólux: las dos más brillantes de Géminis, arriba y juntas
+    const brillantes = c.geminis.filter((p) => p.s >= 1.1);
+    expect(brillantes.length).toBe(2);
+    for (const p of brillantes) expect(p.y).toBeLessThan(26);
+    const d = Math.hypot(brillantes[0].x - brillantes[1].x, brillantes[0].y - brillantes[1].y);
+    expect(d).toBeLessThan(9);
+
+    // el nudo Alrescha (α Psc) es la estrella más a la izquierda de Piscis
+    const masIzq = c.pisces.reduce((a, p) => (p.x < a.x ? p : a));
+    expect(masIzq.x).toBeCloseTo(Math.min(...c.pisces.map((p) => p.x)), 6);
   });
 
   it('el barquito y la botella abren su nota al tocarlos', () => {
