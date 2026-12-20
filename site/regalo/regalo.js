@@ -22,6 +22,48 @@
     return v < 0 ? 0 : v > 1 ? 1 : v;
   }
 
+  /* ---------- escala fina a pantalla completa (Scale2x/EPX ×2) ----------
+     A partir de 4.5× (p. ej. 1920×1080) el nearest de 5 px se ve como un
+     mosaico de bloques. Scale2x duplica contornos con detalle y el remate
+     suavizado cubre el 1.25× restante; ventana y retrato siguen nítidos. */
+  const ESCALA_FINA_DESDE = 4.5;
+
+  function escalaFinaActiva(fit, portrait) {
+    return !portrait && fit >= ESCALA_FINA_DESDE;
+  }
+
+  // EPX/Scale2x sobre píxeles RGBA empaquetados (Uint32Array): duplica 2×.
+  function escala2x(src, sw, sh, dst) {
+    const dw = sw * 2;
+    for (let y = 0; y < sh; y++) {
+      const yu = (y > 0 ? y - 1 : 0) * sw;
+      const yc = y * sw;
+      const yd = (y < sh - 1 ? y + 1 : sh - 1) * sw;
+      const o0 = y * 2 * dw;
+      const o1 = o0 + dw;
+      for (let x = 0; x < sw; x++) {
+        const xl = x > 0 ? x - 1 : 0;
+        const xr = x < sw - 1 ? x + 1 : sw - 1;
+        const p = src[yc + x];
+        const up = src[yu + x];
+        const down = src[yd + x];
+        const left = src[yc + xl];
+        const right = src[yc + xr];
+        const ox = x * 2;
+        dst[o0 + ox] = left === up && left !== down && up !== right ? up : p;
+        dst[o0 + ox + 1] = up === right && up !== left && right !== down ? right : p;
+        dst[o1 + ox] = down === left && down !== right && left !== up ? left : p;
+        dst[o1 + ox + 1] = right === down && right !== up && down !== left ? down : p;
+      }
+    }
+  }
+
+  R.escala = {
+    umbral: ESCALA_FINA_DESDE,
+    activa: escalaFinaActiva,
+    escala2x: escala2x,
+  };
+
   /* ---------- parámetros de URL (QA y atajos) ---------- */
   function readParams() {
     const q = new URLSearchParams(location.search);
@@ -81,6 +123,27 @@
     bgCanvas.height = H;
     const bctx = bgCanvas.getContext('2d', { willReadFrequently: true });
     bctx.imageSmoothingEnabled = false;
+
+    /* ---------- escala fina (pantalla completa) ---------- */
+    // El buffer 4× se asigna solo si la escala grande lo pide; en ventana,
+    // retrato y móvil no se reserva ni se ejecuta Scale2x.
+    let finaCv = null;
+    let finaCtx = null;
+    let finaImg = null;
+    let finaPix = null;
+    let finaMid = null;
+    let escalaFina = false;
+
+    function prepararEscalaFina() {
+      if (finaCv) return;
+      finaCv = document.createElement('canvas');
+      finaCv.width = W * 4;
+      finaCv.height = H * 4;
+      finaCtx = finaCv.getContext('2d', { alpha: false });
+      finaImg = finaCtx.getImageData(0, 0, W * 4, H * 4);
+      finaPix = new Uint32Array(finaImg.data.buffer);
+      finaMid = new Uint32Array(W * 2 * H * 2);
+    }
 
     /* ---------- escena base + módulos ---------- */
     const built = R.bosque;
@@ -199,6 +262,11 @@
         screenCv.height = bh;
       }
       sctx.imageSmoothingEnabled = false;
+      escalaFina = escalaFinaActiva(fit, portrait);
+      // El remate escalado de la escala fina se suaviza en CSS si el backing
+      // no coincide con el tamaño CSS (p. ej. dpr alto); en ventana/retrato
+      // se mantiene el pixelado nítido de la hoja de estilos.
+      screenCv.style.imageRendering = escalaFina ? 'auto' : '';
 
       // La isla responde al viewport visible, no al centro del lienzo recortado.
       // Su límite de ancho deja 12 px de aire por lado incluso en un teléfono.
@@ -484,9 +552,22 @@
       R.brujula.draw(fctx, snap);
 
       // pantalla
-      sctx.imageSmoothingEnabled = false;
       sctx.globalAlpha = 1;
-      sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+      if (escalaFina) {
+        // 384×216 → Scale2x → 768×432 → Scale2x → 1536×864, y remate suavizado
+        // hasta el tamaño real del lienzo (1920×1080 = 1.25×).
+        prepararEscalaFina();
+        const src = fctx.getImageData(0, 0, W, H);
+        escala2x(new Uint32Array(src.data.buffer), W, H, finaMid);
+        escala2x(finaMid, W * 2, H * 2, finaPix);
+        finaCtx.putImageData(finaImg, 0, 0);
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(finaCv, 0, 0, screenCv.width, screenCv.height);
+      } else {
+        sctx.imageSmoothingEnabled = false;
+        sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+      }
       perf.lastDrawMs = performance.now() - t0;
       perf.frames++;
       perf.drawMs += perf.lastDrawMs;
@@ -564,6 +645,7 @@
           artH,
           islaScale,
           dpr,
+          escala: escalaFina ? 'fina' : 'nitida',
           screenW: screenCv.width,
           screenH: screenCv.height,
           isla: islaApi ? islaApi.status() : null,

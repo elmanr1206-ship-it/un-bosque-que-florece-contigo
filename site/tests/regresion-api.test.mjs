@@ -438,5 +438,28 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(pinf.islaScale).toBeCloseTo((390 - 24) / 192, 5);
     expect(192 * pinf.islaScale).toBeLessThanOrEqual(390 - 24 + 1e-9);
     expect(pinf.screenW).toBeGreaterThanOrEqual(384);
+    expect(pinf.escala).toBe('nitida');
+  });
+
+  it('activa la escala fina solo a pantalla completa y conserva ventana/retrato nítidos', () => {
+    const full = bootRegalo(Q_STILL, { vw: 1920, vh: 1080 });
+    const finf = full.R.app.info();
+    expect(finf.fit).toBeCloseTo(5, 5);
+    expect(finf.screenW).toBe(1920);
+    expect(finf.screenH).toBe(1080);
+    expect(finf.escala).toBe('fina');
+    // Un fotograma completo con Scale2x×2 + remate suavizado no rompe el bucle
+    full.step(1000);
+    expect(full.R.app.perf().frames).toBe(1);
+    expect(full.R.app.info().escala).toBe('fina');
+
+    // Ventana 1440×810: nearest nítido de siempre
+    const desk = bootRegalo(Q_STILL);
+    expect(desk.R.app.info().escala).toBe('nitida');
+
+    // Retrato alto: aunque fit > 4.5, conserva nearest nítido
+    const tall = bootRegalo(Q_STILL, { vw: 500, vh: 1000 });
+    expect(tall.R.app.info().fit).toBeGreaterThan(4.5);
+    expect(tall.R.app.info().escala).toBe('nitida');
   });
 });
