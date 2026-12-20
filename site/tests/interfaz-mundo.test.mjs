@@ -143,9 +143,8 @@ function textOf(el) {
   return out.join(' ');
 }
 
-/* Contexto 2D mínimo que registra los colores realmente pintados. */
+/* Contexto 2D mínimo que registra los colores y los degradados pintados. */
 function makeCtx() {
-  const gradiente = { addColorStop() {} };
   const ctx = {
     fillStyle: '',
     strokeStyle: '',
@@ -154,6 +153,7 @@ function makeCtx() {
     lineCap: 'butt',
     fills: [],
     strokes: [],
+    stops: [],
     save() {},
     restore() {},
     beginPath() {},
@@ -164,10 +164,18 @@ function makeCtx() {
     lineTo() {},
     bezierCurveTo() {},
     createRadialGradient() {
-      return gradiente;
+      return {
+        addColorStop(_offset, color) {
+          ctx.stops.push(String(color));
+        },
+      };
     },
     createLinearGradient() {
-      return gradiente;
+      return {
+        addColorStop(_offset, color) {
+          ctx.stops.push(String(color));
+        },
+      };
     },
     fillRect() {
       ctx.fills.push(String(ctx.fillStyle));
@@ -371,5 +379,22 @@ describe('mundo-hd.js · secretos del claro', () => {
     const botella = makeCtx();
     api.drawAire(botella, 4.2, snap, null, 1440, 810);
     expect(alfaDe(botella.strokes, '198, 232, 255')).toBeGreaterThan(0);
+  });
+
+  it('el campo de girasoles no tiñe el still y se enciende con el cursor', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    const api = R.mundoVivo.init({ root: null, fondo: {}, reduced: false });
+    const snap = { night: 0, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+    const tieneCampo = (ctx) => ctx.stops.some((s) => s.startsWith('rgba(255, 214, 120,'));
+
+    api.update(0.02, 4.2, snap, { x: 5, y: 5, inside: true }, { still: true });
+    const quieto = makeCtx();
+    api.drawAire(quieto, 4.2, snap, null, 1440, 810);
+    expect(tieneCampo(quieto)).toBe(false);
+
+    api.update(0.02, 4.2, snap, { x: 286, y: 118, inside: true }, { still: true });
+    const cerca = makeCtx();
+    api.drawAire(cerca, 4.2, snap, null, 1440, 810);
+    expect(tieneCampo(cerca)).toBe(true);
   });
 });

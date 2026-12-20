@@ -99,13 +99,13 @@
 
   const POLEN = [];
   const rp = rng(0x51ac);
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 26; i++) {
     POLEN.push({
-      x: 214 + rp() * 72,
-      y: 102 + rp() * 46,
+      x: 200 + rp() * 132,
+      y: 98 + rp() * 54,
       ph: rp() * TAU,
       sp: 0.35 + rp() * 0.5,
-      a: 0.12 + rp() * 0.18,
+      a: 0.1 + rp() * 0.2,
     });
   }
 
@@ -116,6 +116,9 @@
      base del arroyo; aquí solo se encienden al acercarse o al pulsarlos. */
   const BOTE = { x: 161, y: 196, r: 18 };
   const BOTELLA = { x: 203, y: 187, r: 15 };
+  /* Campo de girasoles de la derecha: respira con la luz y se vuelve hacia
+     el cursor (mirasol). Coordenadas lógicas 384×216. */
+  const CAMPO = { x: 286, y: 118, r: 62 };
 
   let notaApi = null;
   let fondo = null;
@@ -409,6 +412,37 @@
     ctx.restore();
   }
 
+  /* Girasoles del campo: respiran con la luz del día (nada en still/reduced,
+     por eso el still canónico no cambia) y se vuelven hacia el cursor cuando
+     pasa por encima, como un mirasol. Brillo aditivo, tenue. */
+  function girasoles(ctx, t, snap, k) {
+    const cfg = ultimo.cfg;
+    const quieto = !!(cfg && (cfg.still || cfg.reduced));
+    const noche = clamp01(snap.night || 0);
+    const lluvia = clamp01(snap.rain || 0);
+    const niebla = clamp01(snap.fog || 0);
+    let a = 0;
+    if (!quieto) {
+      const calido = clamp01(1 - noche) * (1 - 0.45 * lluvia) * (1 - 0.3 * niebla);
+      a += calido * (0.03 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.6)));
+    }
+    const ptr = ultimo.ptr;
+    if (ptr && ptr.inside && ptr.x > 232 && ptr.x < 334 && ptr.y > 94 && ptr.y < 150) {
+      a += 0.18 * clamp01(1 - Math.hypot(ptr.x - CAMPO.x, ptr.y - CAMPO.y) / 62);
+    }
+    if (a < 0.015) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const radio = CAMPO.r * k;
+    const g = ctx.createRadialGradient(CAMPO.x * k, CAMPO.y * k, 0, CAMPO.x * k, CAMPO.y * k, radio);
+    g.addColorStop(0, 'rgba(255, 214, 120,' + (a * 0.5).toFixed(3) + ')');
+    g.addColorStop(0.6, 'rgba(255, 196, 96,' + (a * 0.22).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(255, 170, 70, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect((CAMPO.x - CAMPO.r) * k, (CAMPO.y - CAMPO.r) * k, CAMPO.r * 2 * k, CAMPO.r * 2 * k);
+    ctx.restore();
+  }
+
   function vapor(ctx, t, snap, k) {
     const noche = clamp01(snap.night || 0);
     const lluvia = clamp01(snap.rain || 0);
@@ -460,6 +494,7 @@
     piedra(ctx, tiempo, s, k);
     reliquia(ctx, tiempo, k, BOTE, '255, 231, 190', hoverBote, pulsoBote);
     reliquia(ctx, tiempo, k, BOTELLA, '198, 232, 255', hoverBotella, pulsoBotella);
+    girasoles(ctx, tiempo, s, k);
     vapor(ctx, tiempo, s, k);
   }
 
