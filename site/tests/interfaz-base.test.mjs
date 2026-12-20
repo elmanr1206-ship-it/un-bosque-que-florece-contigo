@@ -6,6 +6,26 @@ import { describe, expect, it } from 'vitest';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = fs.readFileSync(path.join(SITE, 'regalo', 'base-nueva.js'), 'utf8');
+const HTML = fs.readFileSync(path.join(SITE, 'regalo', 'index.html'), 'utf8');
+const CSS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.css'), 'utf8');
+const REGALO_JS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8');
+const FONDO = path.join(SITE, 'regalo', 'fondo-nuevo.jpg');
+
+function jpegSize(buf) {
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i++;
+      continue;
+    }
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    }
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return null;
+}
 
 function fakeBg() {
   const rec = { w: 0, h: 0, put: 0, data: null };
@@ -77,5 +97,18 @@ describe('base-nueva.js · pintura de la referencia nueva (T-20)', () => {
     expect(idx[1].length).toBe(110592); // 384×216 índices
     expect(SRC).toContain('const W = 384;');
     expect(SRC).toContain('const H = 216;');
+  });
+
+  it('T-20 HD: la foto base se carga aparte y se dibuja nítida bajo la capa viva', () => {
+    expect(HTML).toMatch(/<img\s+id="fondo"[^>]*src="fondo-nuevo\.jpg"/);
+    expect(CSS).toMatch(/\.fondo\s*\{[^}]*position:\s*absolute;/);
+    expect(REGALO_JS).toContain("getElementById('fondo')");
+    expect(REGALO_JS).toContain('fondoListo');
+    expect(REGALO_JS).toContain('drawImage(fondoImg');
+    expect(REGALO_JS).toContain('aplicarGrado');
+    expect(fs.existsSync(FONDO)).toBe(true);
+    const buf = fs.readFileSync(FONDO);
+    expect(buf.length).toBeGreaterThan(500 * 1024);
+    expect(jpegSize(buf)).toEqual({ w: 2688, h: 1512 });
   });
 });

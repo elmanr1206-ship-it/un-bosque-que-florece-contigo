@@ -113,6 +113,21 @@
     const sctx = screenCv.getContext('2d', { alpha: false });
     const mctx = motaCv ? motaCv.getContext('2d') : null;
 
+    // T-20: si la foto base de alta resolución está disponible, se dibuja en el
+    // lienzo de pantalla y la capa viva 384×216 se compone encima (solo efectos
+    // y fauna; la pintura de detalle ya no se reduce a 384).
+    const fondoImg = document.getElementById('fondo');
+    let fondoListo = false;
+    function fondoDisponible() {
+      return !!(fondoImg && fondoImg.complete && fondoImg.naturalWidth > 0);
+    }
+    if (fondoImg) {
+      fondoImg.addEventListener('load', () => {
+        fondoListo = fondoDisponible();
+      }, { once: true });
+      fondoListo = fondoDisponible();
+    }
+
     const frame = document.createElement('canvas');
     frame.width = W;
     frame.height = H;
@@ -450,6 +465,36 @@
       trans = { from, to, t: 0, dur, kind };
     }
 
+    /* T-20: grado de luz sobre la foto de alta resolución. En el estado de
+       referencia (día claro) no se aplica nada, para que se vea exactamente
+       como la imagen; de noche/lluvia/niebla/amanecer se tiñe con la paleta
+       del mundo. */
+    function aplicarGrado(ctx, grad, snap, w, h) {
+      const night = clamp01(snap.night || 0);
+      const rain = clamp01(snap.rain || 0);
+      const fog = clamp01(snap.fog || 0);
+      const hour = snap.hour != null ? snap.hour : 14;
+      let calido = 0;
+      if (hour < 10) calido = clamp01((10 - hour) / 4);
+      else if (hour > 15) calido = clamp01((hour - 15) / 5);
+      const fuerza = clamp01(night * 0.9 + rain * 0.6 + fog * 0.5 + calido * 0.45);
+      if (fuerza < 0.02) return;
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.globalCompositeOperation = 'color';
+      ctx.globalAlpha = 0.42 * clamp01(night + rain + fog + calido);
+      ctx.drawImage(grad, 0, 0, w, h);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = 0.55 * clamp01(night * 1.15 + rain * 0.55 + fog * 0.25);
+      ctx.drawImage(grad, 0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.14 * fog;
+      ctx.fillStyle = '#dfe8ea';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
     /* ---------- bucle a 24 fps ---------- */
     let running = false;
     let raf = 0;
@@ -545,8 +590,12 @@
       const t0 = performance.now();
       fctx.globalAlpha = 1;
       fctx.globalCompositeOperation = 'source-over';
-      fctx.drawImage(bgCanvas, 0, 0);
-      R.paletas.drawSky(fctx, virt, snap, t);
+      if (fondoListo) {
+        fctx.clearRect(0, 0, W, H);
+      } else {
+        fctx.drawImage(bgCanvas, 0, 0);
+        R.paletas.drawSky(fctx, virt, snap, t);
+      }
       built.render(fctx, t, cfg.still, {
         bg: null,
         map: virt.map,
@@ -564,7 +613,16 @@
 
       // pantalla
       sctx.globalAlpha = 1;
-      if (escalaFina) {
+      if (fondoListo) {
+        // T-20: foto base nítida + grado de luz + capa viva 384×216 encima.
+        sctx.globalCompositeOperation = 'source-over';
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
+        aplicarGrado(sctx, bgCanvas, snap, screenCv.width, screenCv.height);
+        sctx.imageSmoothingEnabled = false;
+        sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+      } else if (escalaFina) {
         // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
         // ×2 (768×432 → 1536×864) y remate bilineal 1.25× al lienzo real;
         // mantiene el detalle de T-16 con el coste por frame de T-17.

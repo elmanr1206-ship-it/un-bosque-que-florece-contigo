@@ -49,6 +49,16 @@ canvas {
   background: #04070a;
 }
 
+/* Imagen base de alta resolución: se dibuja en el lienzo de pantalla y la
+   capa de píxeles viva (384×216) se compone encima. */
+.fondo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Lienzo de pantalla: backing 384·k × 216·k, CSS ajustado al encaje 16:9. */
 .bosque {
   position: fixed;
