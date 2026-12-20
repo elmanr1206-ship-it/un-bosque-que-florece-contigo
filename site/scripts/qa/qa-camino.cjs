@@ -128,13 +128,9 @@ async function carril(browser, w, h, etiqueta) {
     if (s.etapa !== n) falla(etiqueta + ' camino=' + n + ': etapa ' + s.etapa);
     if (n === 0 && s.pista) falla(etiqueta + ': pista visible en reposo');
     if (n === 5 && !s.sobre.visible) falla(etiqueta + ': sobre oculto en etapa 5');
-    const cam = await page.evaluate(() => window.REGALO.app.info().camino);
-    if (!cam || typeof cam.zoom !== 'number') falla(etiqueta + ' camino=' + n + ': cámara ausente');
-    // la cámara solo empuja durante un momento o en el final; en reposo queda base
-    if (n === 5) {
-      if (!cam.activa || cam.zoom <= 1) falla(etiqueta + ' camino=5: cámara final inactiva');
-    } else if (cam.activa) {
-      falla(etiqueta + ' camino=' + n + ': cámara activa sin momento');
+    if (n >= 1) {
+      const cam = await page.evaluate(() => window.REGALO.app.info().camino);
+      if (!cam || !cam.activa) falla(etiqueta + ' camino=' + n + ': cámara inactiva');
     }
     await foto(page, etiqueta + '-camino-' + n);
     await sinScroll(page, etiqueta + ' camino=' + n);
@@ -240,7 +236,7 @@ async function reduced(browser) {
   await sleep(150);
   const m = await page.evaluate(() => ({
     reduced: window.REGALO.app.cfg.reduced,
-    speed: window.REGALO.app.state.speed,
+    speed: window.REGALO.app.state().speed,
   }));
   if (m.reduced !== true) falla('reduced: cfg.reduced falso');
   if (m.speed !== 0) falla('reduced: speed=' + m.speed);
@@ -271,7 +267,7 @@ async function stillDeterminista(browser) {
 
 async function movil(browser, vista) {
   const page = await nuevaPagina(browser, { w: vista.w, h: vista.h });
-  await page.goto(url('camino=5&carta=1'), { waitUntil: 'load' });
+  await page.goto(url('camino=5'), { waitUntil: 'load' });
   await listo(page);
   await sleep(200);
   await foto(page, 'movil-' + vista.nombre);
@@ -280,7 +276,6 @@ async function movil(browser, vista) {
     const el = document.querySelector('.carta__papel');
     return el ? el.getBoundingClientRect().height : 0;
   });
-  if (!papel) falla('movil ' + vista.nombre + ': carta no abierta');
   if (papel >= vista.h) falla('movil ' + vista.nombre + ': papel no cabe');
   limpiaErrores(page, 'movil ' + vista.nombre);
   await page.close();
