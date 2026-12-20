@@ -191,7 +191,7 @@ describe('mundo-letras.js · borradores de la Fase 2', () => {
   it('tiene las tres notas, en español, sin fechas ni Math.random', () => {
     const R = boot(['mundo-letras.js']).REGALO;
     expect(R.mundoLetras).toBeTruthy();
-    for (const clave of ['picnic', 'cofre', 'piedra']) {
+    for (const clave of ['picnic', 'cofre', 'piedra', 'bote', 'botella']) {
       const n = R.mundoLetras[clave];
       expect(n).toBeTruthy();
       expect(n.titulo.length).toBeGreaterThan(3);
@@ -323,5 +323,53 @@ describe('mundo-hd.js · secretos del claro', () => {
     api.drawAire(dia, 4.2, diaSnap, null, 1440, 810);
     expect(alfaDe(dia.strokes, '244, 231, 196')).toBeNaN();
     expect(alfaDe(dia.strokes, '198, 224, 255')).toBeNaN();
+  });
+
+  it('el barquito y la botella abren su nota al tocarlos', () => {
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js', 'mundo-hd.js'], { document: doc }).REGALO;
+    const api = R.mundoVivo.init({ root, fondo: {}, reduced: false });
+    expect(R.mundoLetras.bote).toBeTruthy();
+    expect(R.mundoLetras.botella).toBeTruthy();
+
+    expect(api.pointerDown(161, 196, 'mouse')).toBe(true);
+    expect(api.state().nota).toBe(true);
+    const sec = findClass(root, 'mundo-nota');
+    expect(textOf(sec)).toContain(R.mundoLetras.bote.titulo);
+    let btn = findClass(root, 'mundo-nota__cerrar');
+    for (const fn of [...(btn.listeners.click || [])]) fn({ preventDefault() {} });
+    expect(api.state().nota).toBe(false);
+
+    expect(api.pointerDown(203, 187, 'mouse')).toBe(true);
+    expect(textOf(findClass(root, 'mundo-nota'))).toContain(R.mundoLetras.botella.titulo);
+    btn = findClass(root, 'mundo-nota__cerrar');
+    for (const fn of [...(btn.listeners.click || [])]) fn({ preventDefault() {} });
+
+    expect(api.pointerDown(300, 60, 'mouse')).toBe(false);
+  });
+
+  it('el barquito y la botella solo brillan con el cursor (still intacto)', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    const api = R.mundoVivo.init({ root: null, fondo: {}, reduced: false });
+    const snap = { night: 0, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+
+    api.update(0.02, 4.2, snap, { x: 5, y: 5, inside: true }, { still: true });
+    const reposo = makeCtx();
+    api.drawAire(reposo, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(reposo.strokes, '255, 231, 190')).toBeNaN();
+    expect(alfaDe(reposo.strokes, '198, 232, 255')).toBeNaN();
+
+    api.update(0.02, 4.2, snap, { x: 161, y: 196, inside: true }, { still: true });
+    expect(api.state().hoverBote).toBe(true);
+    const cerca = makeCtx();
+    api.drawAire(cerca, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(cerca.strokes, '255, 231, 190')).toBeGreaterThan(0);
+
+    api.update(0.02, 4.2, snap, { x: 203, y: 187, inside: true }, { still: true });
+    expect(api.state().hoverBotella).toBe(true);
+    const botella = makeCtx();
+    api.drawAire(botella, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(botella.strokes, '198, 232, 255')).toBeGreaterThan(0);
   });
 });

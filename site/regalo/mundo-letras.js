@@ -24,5 +24,17 @@
         'Dos iniciales y todo el bosque alrededor.\n\n' +
         'Este rincón no necesita una fecha: sabe florecer cada vez que vuelves.',
     },
+    bote: {
+      titulo: 'Un barquito de papel',
+      texto:
+        'Lo plegué despacio, con dos dobleces de más, y lo dejé ir por el arroyo.\n\n' +
+        'Que navegue hasta donde estés; el agua, de todos modos, siempre lo trae de vuelta a este claro.',
+    },
+    botella: {
+      titulo: 'Mensaje en la botella',
+      texto:
+        'No hace falta abrirla con cuidado: dentro no hay nada frágil, solo una idea que flota.\n\n' +
+        'Cuando la leas, ya estarás otra vez aquí, con los pies casi en el agua.',
+    },
   };
 })();

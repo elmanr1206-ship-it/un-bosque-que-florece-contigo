@@ -2,8 +2,9 @@
    Se dibuja sobre la foto base nativa y debajo/encima de la capa viva de
    384×216: brillo de la piedra con el color de la estación, farol que
    parpadea y se refleja en el agua, vapor del picnic, las constelaciones
-   de Géminis y Piscis al caer la noche y notas de papel al tocar piedra,
-   cofre o picnic. Determinista (sin Math.random) y sin texto en reposo. */
+   de Géminis y Piscis al caer la noche, el barquito de papel y la botella
+   con mensaje del arroyo, y notas de papel al tocar piedra, cofre, picnic,
+   barquito o botella. Determinista (sin Math.random) y sin texto en reposo. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -111,13 +112,21 @@
   const PIEDRA = { x: 70, y: 179, r: 18 };
   const COFRE = { x: 130, y: 156, r: 15 };
   const PICNIC = { x: 84, y: 141, rx: 34, ry: 23 };
+  /* Barquito de papel y botella con mensaje: ya están horneados en la foto
+     base del arroyo; aquí solo se encienden al acercarse o al pulsarlos. */
+  const BOTE = { x: 161, y: 196, r: 18 };
+  const BOTELLA = { x: 203, y: 187, r: 15 };
 
   let notaApi = null;
   let fondo = null;
   let reduced = false;
   let hoverPiedra = false;
   let hoverCielo = false;
+  let hoverBote = false;
+  let hoverBotella = false;
   let pulsoPiedra = 0;
+  let pulsoBote = 0;
+  let pulsoBotella = 0;
   let ultimo = { t: 0, snap: null, ptr: null, cfg: null };
 
   function init(opts) {
@@ -134,8 +143,12 @@
     ultimo = { t: t, snap: snap || null, ptr: ptr || null, cfg: cfg || null };
     const paso = typeof dt === 'number' && dt > 0 ? dt : 0;
     pulsoPiedra = Math.max(0, pulsoPiedra - paso * 1.5);
+    pulsoBote = Math.max(0, pulsoBote - paso * 1.2);
+    pulsoBotella = Math.max(0, pulsoBotella - paso * 1.2);
     const dentro = !!(ptr && ptr.inside);
     hoverPiedra = dentro && Math.hypot(ptr.x - PIEDRA.x, ptr.y - PIEDRA.y) < 28;
+    hoverBote = dentro && Math.hypot(ptr.x - BOTE.x, ptr.y - BOTE.y) < 22;
+    hoverBotella = dentro && Math.hypot(ptr.x - BOTELLA.x, ptr.y - BOTELLA.y) < 20;
     const noche = snap && typeof snap.night === 'number' ? snap.night : 0;
     hoverCielo = dentro && ptr.x > 228 && ptr.x < 332 && ptr.y >= 0 && ptr.y < 100 && noche > 0.22;
   }
@@ -158,6 +171,14 @@
     const dx = (x - PICNIC.x) / PICNIC.rx;
     const dy = (y - PICNIC.y) / PICNIC.ry;
     if (dx * dx + dy * dy <= 1) return abrir('picnic');
+    if (Math.hypot(x - BOTE.x, y - BOTE.y) <= BOTE.r) {
+      pulsoBote = 1;
+      return abrir('bote');
+    }
+    if (Math.hypot(x - BOTELLA.x, y - BOTELLA.y) <= BOTELLA.r) {
+      pulsoBotella = 1;
+      return abrir('botella');
+    }
     return false;
   }
 
@@ -363,6 +384,31 @@
     ctx.restore();
   }
 
+  /* Barquito de papel y botella con mensaje: un halo cálido/frío y un anillo
+     que late, solo cuando el cursor se acerca o al pulsarlos. En reposo no se
+     dibuja nada, de modo que el still canónico del día claro no cambia. */
+  function reliquia(ctx, t, k, obj, rgb, hover, pulso) {
+    const a = (hover ? 0.34 : 0) + pulso * 0.4;
+    if (a < 0.02) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const radio = (15 + (hover ? 7 : 0)) * k;
+    const g = ctx.createRadialGradient(obj.x * k, obj.y * k, 0, obj.x * k, obj.y * k, radio);
+    g.addColorStop(0, 'rgba(' + rgb + ',' + (a * 0.55).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(obj.x * k - radio, obj.y * k - radio, radio * 2, radio * 2);
+
+    const fase = pulso > 0.04 ? 1 - pulso : 0.5 + 0.5 * Math.sin(t * 1.6);
+    const rr = (6 + 11 * fase) * k;
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + ((hover ? 0.26 : 0.08) + pulso * 0.3).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1, 0.3 * k);
+    ctx.beginPath();
+    ctx.ellipse(obj.x * k, obj.y * k, rr, rr * 0.5, 0, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function vapor(ctx, t, snap, k) {
     const noche = clamp01(snap.night || 0);
     const lluvia = clamp01(snap.rain || 0);
@@ -412,6 +458,8 @@
     estrellas(ctx, tiempo, s, k);
     farol(ctx, tiempo, s, k);
     piedra(ctx, tiempo, s, k);
+    reliquia(ctx, tiempo, k, BOTE, '255, 231, 190', hoverBote, pulsoBote);
+    reliquia(ctx, tiempo, k, BOTELLA, '198, 232, 255', hoverBotella, pulsoBotella);
     vapor(ctx, tiempo, s, k);
   }
 
@@ -420,6 +468,8 @@
       nota: notaApi ? notaApi.isOpen() : false,
       hoverCielo: hoverCielo,
       hoverPiedra: hoverPiedra,
+      hoverBote: hoverBote,
+      hoverBotella: hoverBotella,
     };
   }
 
