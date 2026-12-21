@@ -100,13 +100,14 @@ describe('base-nueva.js · pintura de la referencia nueva (T-20)', () => {
     expect(SRC).toContain('const H = 216;');
   });
 
-  it('T-20 HD: la foto base se carga aparte y se dibuja nítida bajo la capa viva', () => {
+  it('T-20 HD: las fotos se componen como capas de imagen bajo el canvas vivo', () => {
     expect(HTML).toMatch(/<img\s+id="fondo"[^>]*src="fondo-nuevo\.jpg"/);
-    expect(CSS).toMatch(/\.fondo\s*\{[^}]*position:\s*absolute;/);
+    expect(CSS).toMatch(/\.fondo\s*\{[^}]*position:\s*fixed;/);
+    expect(CSS).toContain('will-change: opacity');
     expect(REGALO_JS).toContain("getElementById('fondo')");
     expect(REGALO_JS).toContain('fondoListo');
-    expect(REGALO_JS).toContain('drawImage(fondoImg');
-    expect(REGALO_JS).toContain('aplicarGrado');
+    expect(REGALO_JS).toContain('img.style.width');
+    expect(REGALO_JS).not.toContain('drawImage(fondoImg');
     expect(fs.existsSync(FONDO)).toBe(true);
     const buf = fs.readFileSync(FONDO);
     expect(buf.length).toBeGreaterThan(500 * 1024);
@@ -117,7 +118,8 @@ describe('base-nueva.js · pintura de la referencia nueva (T-20)', () => {
     expect(HTML).toMatch(/<img\s+id="fondo-noche"[^>]*src="fondo-noche\.jpg"/);
     expect(REGALO_JS).toContain("getElementById('fondo-noche')");
     expect(REGALO_JS).toContain('fondoNocheListo');
-    expect(REGALO_JS).toContain('drawImage(fondoNocheImg');
+    expect(REGALO_JS).toContain('fondoNocheImg.style.opacity');
+    expect(REGALO_JS).not.toContain('drawImage(fondoNocheImg');
     expect(REGALO_JS).toContain('nocheFoto');
     expect(fs.existsSync(FONDO_NOCHE)).toBe(true);
     const buf = fs.readFileSync(FONDO_NOCHE);

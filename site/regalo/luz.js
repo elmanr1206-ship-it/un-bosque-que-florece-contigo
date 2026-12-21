@@ -121,7 +121,7 @@
         [0.40, 'rgba(150, 172, 218, 0.46)'],
         [0.68, 'rgba(206, 194, 228, 0.26)'],
         [1, 'rgba(84, 104, 146, 0.60)'],
-      ], 'multiply', a * 0.78, w, h);
+      ], 'multiply', a * 0.34, w, h);
       // resplandor de horizonte en el claro (melocotón → rosa → violeta)
       glowElipse(ctx, 0.715, 0.43, 0.40, 0.44, [
         [0, 'rgba(255, 236, 198, 0.92)'],
@@ -129,12 +129,12 @@
         [0.50, 'rgba(255, 150, 142, 0.26)'],
         [0.78, 'rgba(186, 130, 190, 0.10)'],
         [1, 'rgba(120, 110, 190, 0)'],
-      ], 'screen', a * 0.88, w, h);
+      ], 'screen', a * 0.42, w, h);
       // borde superior fresco en sombra
       capaLineal(ctx, 0, 0, 0, 0.40, [
         [0, 'rgba(24, 44, 86, 0.62)'],
         [1, 'rgba(24, 44, 86, 0)'],
-      ], 'multiply', a * 0.62, w, h);
+      ], 'multiply', a * 0.28, w, h);
     }
 
     /* ---------- ATARDECER ---------- */
@@ -145,7 +145,7 @@
         [0.38, 'rgba(255, 168, 106, 0.78)'],
         [0.68, 'rgba(224, 128, 124, 0.68)'],
         [1, 'rgba(140, 88, 142, 0.74)'],
-      ], 'multiply', b * 0.62, w, h);
+      ], 'multiply', b * 0.28, w, h);
       // sol bajo en el claro: halo naranja-dorado
       glowElipse(ctx, 0.705, 0.44, 0.42, 0.46, [
         [0, 'rgba(255, 220, 138, 0.95)'],
@@ -153,13 +153,13 @@
         [0.46, 'rgba(255, 110, 74, 0.34)'],
         [0.76, 'rgba(214, 86, 120, 0.12)'],
         [1, 'rgba(160, 80, 160, 0)'],
-      ], 'screen', b * 0.92, w, h);
+      ], 'screen', b * 0.42, w, h);
       // sombras violáceas en primer plano
       capaLineal(ctx, 0, 0.52, 0, 1, [
         [0, 'rgba(70, 48, 112, 0)'],
         [0.55, 'rgba(72, 46, 108, 0.52)'],
         [1, 'rgba(46, 30, 84, 0.82)'],
-      ], 'multiply', b * 0.58, w, h);
+      ], 'multiply', b * 0.26, w, h);
     }
 
     /* ---------- CREPÚSCULO (cruce día↔noche) ---------- */
@@ -170,19 +170,19 @@
         [0.42, 'rgba(132, 104, 168, 0.58)'],
         [0.72, 'rgba(96, 78, 142, 0.58)'],
         [1, 'rgba(40, 44, 92, 0.80)'],
-      ], 'multiply', c * 0.62, w, h);
+      ], 'multiply', c * 0.28, w, h);
       // rescoldo cálido en el horizonte del claro
       glowElipse(ctx, 0.715, 0.46, 0.36, 0.36, [
         [0, 'rgba(255, 190, 150, 0.58)'],
         [0.32, 'rgba(255, 132, 118, 0.32)'],
         [0.66, 'rgba(170, 110, 170, 0.12)'],
         [1, 'rgba(100, 90, 170, 0)'],
-      ], 'screen', c * 0.66, w, h);
+      ], 'screen', c * 0.32, w, h);
       // velo azul profundo en bordes (multiply)
       capaLineal(ctx, 0, 0, 0, 0.35, [
         [0, 'rgba(26, 34, 78, 0.7)'],
         [1, 'rgba(26, 34, 78, 0)'],
-      ], 'multiply', c * 0.5, w, h);
+      ], 'multiply', c * 0.22, w, h);
     }
   }
 

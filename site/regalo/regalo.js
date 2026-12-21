@@ -10,6 +10,7 @@
   const H = 216;
   const FPS = 24;
   const FRAME_MS = 1000 / FPS;
+  const TRANSITION_FRAME_MS = 1000 / 60;
   const DAY_MIN = 7.5;
   const PORTRAIT_FOCUS_X = 204;
   const ISLA_EXPANDED_W = 192;
@@ -110,7 +111,7 @@
     const islaRoot = document.getElementById('isla');
     const motaCv = document.getElementById('mota');
     if (!screenCv || !islaRoot) return;
-    const sctx = screenCv.getContext('2d', { alpha: false });
+    const sctx = screenCv.getContext('2d', { alpha: true });
     const mctx = motaCv ? motaCv.getContext('2d') : null;
 
     // T-20: si la foto base de alta resolución está disponible, se dibuja en el
@@ -305,10 +306,17 @@
       screenCv.style.height = artH + 'px';
       screenCv.style.left = artL + 'px';
       screenCv.style.top = artT + 'px';
+      for (const img of [fondoImg, fondoNocheImg]) {
+        if (!img) continue;
+        img.style.width = artW + 'px';
+        img.style.height = artH + 'px';
+        img.style.left = artL + 'px';
+        img.style.top = artT + 'px';
+      }
       dpr = Math.min(3, window.devicePixelRatio || 1);
       const k = clamp(fit * dpr, 1, 6);
-      const bw = Math.max(W, Math.round(W * k));
-      const bh = Math.max(H, Math.round(H * k));
+      const bw = fondoListo ? W * 2 : Math.max(W, Math.round(W * k));
+      const bh = fondoListo ? H * 2 : Math.max(H, Math.round(H * k));
       if (screenCv.width !== bw || screenCv.height !== bh) {
         screenCv.width = bw;
         screenCv.height = bh;
@@ -533,38 +541,6 @@
       trans = { from, to, t: 0, dur, kind };
     }
 
-    /* T-20: grado de luz sobre la foto de alta resolución. En el estado de
-       referencia (día claro) no se aplica nada, para que se vea exactamente
-       como la imagen; con lluvia, niebla o amanecer/atardecer se tiñe con la
-       paleta del mundo. `nocheGrado` anula el tinte nocturno cuando la foto de
-       noche ya existe (ella trae su propia luz) o recibe la noche visible si
-       sólo está la foto diurna. */
-    function aplicarGrado(ctx, grad, snap, w, h, nocheGrado) {
-      const night = nocheGrado == null ? clamp01(snap.night || 0) : clamp01(nocheGrado);
-      const rain = clamp01(snap.rain || 0);
-      const fog = clamp01(snap.fog || 0);
-      const hour = snap.hour != null ? snap.hour : 14;
-      let calido = 0;
-      if (hour < 10) calido = clamp01((10 - hour) / 4);
-      else if (hour > 15) calido = clamp01((hour - 15) / 5);
-      const fuerza = clamp01(night * 0.9 + rain * 0.6 + fog * 0.5 + calido * 0.45);
-      if (fuerza < 0.02) return;
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.globalCompositeOperation = 'color';
-      ctx.globalAlpha = 0.42 * clamp01(night + rain + fog + calido);
-      ctx.drawImage(grad, 0, 0, w, h);
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.globalAlpha = 0.55 * clamp01(night * 1.15 + rain * 0.55 + fog * 0.25);
-      ctx.drawImage(grad, 0, 0, w, h);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 0.14 * fog;
-      ctx.fillStyle = '#dfe8ea';
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
-
     /* ---------- bucle a 24 fps ---------- */
     let running = false;
     let raf = 0;
@@ -601,7 +577,8 @@
     function loop(now) {
       if (!running) return;
       raf = requestAnimationFrame(loop);
-      if (last && now - last < FRAME_MS - 1.5) return;
+      const frameMs = trans || saltoNoche || saltoHora || saltoPendiente ? TRANSITION_FRAME_MS : FRAME_MS;
+      if (last && now - last < frameMs - 1.5) return;
       const raw = last ? (now - last) / 1000 : 1 / FPS;
       last = now;
       const dtReal = Math.min(0.1, Math.max(0.001, raw));
@@ -711,6 +688,7 @@
       // reloj, la brújula y el snapshot expuesto siguen con el estado real.
       const snapVista = Object.assign({}, snap, { night: nocheVista, hour: horaVista });
       const nocheFoto = fondoNocheListo ? nocheVista : 0;
+      if (fondoNocheImg) fondoNocheImg.style.opacity = String(nocheFoto);
       // T-20: la luz natural sigue la hora y la noche visibles (también
       // durante un salto de la brújula), de modo que el día se vuelve
       // amanecer/atardecer/crepúsculo de forma continua.
@@ -760,36 +738,17 @@
       // pantalla
       sctx.globalAlpha = 1;
       if (fondoListo) {
-        // T-20: foto base nítida + grado de luz + capa viva 384×216 encima.
+        // Las fotos HD quedan en capas DOM y el compositor las mezcla por
+        // opacidad. Este canvas solo pinta luces y arte vivo a 2× lógico.
+        sctx.clearRect(0, 0, screenCv.width, screenCv.height);
         sctx.globalCompositeOperation = 'source-over';
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
-        if (nocheFoto >= 0.999) {
-          // la foto nocturna ya trae su luz, sus estrellas y sus constelaciones
-          sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
-        } else {
-          // El tinte se pinta con capas de luz ligeras. Evita aplicar CSS
-          // filters sobre la fotografía completa en cada fotograma.
-          sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
-          // la foto nocturna trae su propia luz: el grado diurno (calidez,
-          // lluvia, niebla) queda debajo y la foto de noche entra encima con
-          // su peso; sin foto de noche el tinte nocturno usa la noche visible.
-          aplicarGrado(sctx, bgCanvas, snapVista, screenCv.width, screenCv.height, fondoNocheListo ? 0 : nocheVista);
-          if (nocheFoto > 0.001) {
-            // Opacidad nativa evita rasterizar un filtro CSS de pantalla
-            // completa en cada cuadro de la transición.
-            sctx.globalAlpha = nocheFoto;
-            sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
-            sctx.globalAlpha = 1;
-          }
-          // T-20: halo y velo de la fase visible sobre la foto compuesta
-          // (antes del fotograma vivo, que conserva sus píxeles nítidos).
-          if (R.luz && typeof R.luz.aplicar === 'function') {
-            R.luz.aplicar(sctx, luzVista, {
-              w: screenCv.width,
-              h: screenCv.height,
-            });
-          }
+        if (R.luz && typeof R.luz.aplicar === 'function') {
+          R.luz.aplicar(sctx, luzVista, {
+            w: screenCv.width,
+            h: screenCv.height,
+          });
         }
         if (mundoVivo) mundoVivo.drawBase(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;

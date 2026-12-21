@@ -109,9 +109,9 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810, conFondos
       return makeCtx(calls, filtro);
     },
   };
-  const fondoImg = conFondos ? { id: 'fondo', complete: true, naturalWidth: 2688, naturalHeight: 1512, addEventListener() {} } : null;
+  const fondoImg = conFondos ? { id: 'fondo', complete: true, naturalWidth: 2688, naturalHeight: 1512, style: {}, addEventListener() {} } : null;
   const fondoNocheImg = conFondos
-    ? { id: 'fondo-noche', complete: true, naturalWidth: 2688, naturalHeight: 1512, addEventListener() {} }
+    ? { id: 'fondo-noche', complete: true, naturalWidth: 2688, naturalHeight: 1512, style: {}, addEventListener() {} }
     : null;
   const motaCv = { width: 17, height: 17, style: {}, getContext: () => makeCtx(calls) };
   const velo = { style: {}, classList: { add() {} }, addEventListener() {} };
@@ -358,7 +358,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810, conFondos
     for (const [, cb] of pending) cb(now);
   }
 
-  return { sandbox, R: sandbox.REGALO, calls, clock, step, rafQueue, cancelled, velo, screenCv, islaStatus, snap };
+  return { sandbox, R: sandbox.REGALO, calls, clock, step, rafQueue, cancelled, velo, screenCv, fondoImg, fondoNocheImg, islaStatus, snap };
 }
 
 const Q_STILL = '?still=1&fade=0&hora=14&epoca=brisa&clima=despejado';
@@ -529,19 +529,17 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(R.app.state.hourVista).toBeCloseTo(14, 6);
   });
 
-  it('T-20: la foto nocturna se funde con globalAlpha sin rasterizar un filtro de pantalla completa', () => {
-    const { R, calls, step } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
+  it('T-20: la foto nocturna se funde como capa DOM sin redibujar fotos en el canvas', () => {
+    const { R, calls, step, fondoImg, fondoNocheImg } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
       conFondos: true,
       filtro: true,
     });
     step(1000);
     step(1050);
     expect(R.app.state.nightVista).toBeCloseTo(0.5, 3);
-    const noche = calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
-    expect(noche.length).toBeGreaterThan(0);
-    const fundido = noche.filter((d) => Math.abs(d.alpha - 0.5) < 0.01 && d.filter === null);
-    expect(fundido.length).toBeGreaterThan(0);
-    expect(calls.drawImage.filter((d) => d.srcId === 'fondo' && d.alpha === 1).length).toBeGreaterThan(0);
+    expect(Number(fondoNocheImg.style.opacity)).toBeCloseTo(0.5, 2);
+    expect(fondoImg.style.width).toBe('1440px');
+    expect(calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
 
     // de noche plena la foto se dibuja directa, sin filtro ni alfa
     const plena = bootRegalo('?still=1&fade=0&hora=22.5&epoca=brisa&clima=despejado', {
@@ -550,17 +548,14 @@ describe('regalo.js · API y bucle (regresión)', () => {
     });
     plena.step(1000);
     plena.step(1050);
-    const directa = plena.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
-    expect(directa.length).toBeGreaterThan(0);
-    expect(directa.every((d) => d.filter === null && d.alpha === 1)).toBe(true);
+    expect(Number(plena.fondoNocheImg.style.opacity)).toBe(1);
+    expect(plena.calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
 
     // sin filtros de canvas (Safari < 18): respaldo con globalAlpha
     const respaldo = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', { conFondos: true });
     respaldo.step(1000);
     respaldo.step(1050);
-    const nocheR = respaldo.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
-    expect(nocheR.length).toBeGreaterThan(0);
-    expect(nocheR.some((d) => Math.abs(d.alpha - 0.5) < 0.002 && d.filter === null)).toBe(true);
+    expect(Number(respaldo.fondoNocheImg.style.opacity)).toBeCloseTo(0.5, 2);
   });
 
   it('T-20: el crepúsculo natural sigue la curva continua del reloj (sin escalón de media hora)', () => {
@@ -652,7 +647,7 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(R.app.state.hourVista).toBeCloseTo(14, 6);
   });
 
-  it('T-20: luz natural por hora tiñe amanecer/atardecer y deja intactos día pleno y noche plena', () => {
+  it('T-20: luz natural por hora anima capas DOM sin redibujar las fotos', () => {
     const amanecer = bootRegalo('?still=1&fade=0&hora=6.5&epoca=brisa&clima=despejado', {
       conFondos: true,
       filtro: true,
@@ -663,10 +658,9 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(lAman.amanecer).toBeGreaterThan(0.9);
     expect(lAman.atardecer).toBe(0);
     expect(lAman.crepusculo).toBe(0);
-    const fondoAman = amanecer.calls.drawImage.filter((d) => d.srcId === 'fondo');
-    expect(fondoAman.length).toBeGreaterThan(0);
-    expect(fondoAman[fondoAman.length - 1].filter).toContain('brightness(');
-    expect(amanecer.calls.drawImage.filter((d) => d.srcId === 'fondo-noche').length).toBe(0);
+    expect(amanecer.fondoImg.style.width).toBe('1440px');
+    expect(Number(amanecer.fondoNocheImg.style.opacity)).toBe(0);
+    expect(amanecer.calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
 
     // tarde 14.5: el día de referencia queda sin filtro ni capa de luz
     const tarde = bootRegalo('?still=1&fade=0&hora=14.5&epoca=brisa&clima=despejado', {
@@ -676,9 +670,8 @@ describe('regalo.js · API y bucle (regresión)', () => {
     tarde.step(1000);
     tarde.step(1050);
     expect(tarde.R.app.state.luz).toEqual({ amanecer: 0, atardecer: 0, crepusculo: 0, noche: 0 });
-    const fondoTarde = tarde.calls.drawImage.filter((d) => d.srcId === 'fondo');
-    expect(fondoTarde.length).toBeGreaterThan(0);
-    expect(fondoTarde.every((d) => d.filter === null)).toBe(true);
+    expect(Number(tarde.fondoNocheImg.style.opacity)).toBe(0);
+    expect(tarde.calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
 
     // atardecer 18.5: luz dorada, aún sin foto nocturna
     const atardecer = bootRegalo('?still=1&fade=0&hora=18.5&epoca=brisa&clima=despejado', {
@@ -691,10 +684,8 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(lAtar.atardecer).toBeGreaterThan(0.9);
     expect(lAtar.amanecer).toBe(0);
     expect(lAtar.noche).toBe(0);
-    const fondoAtar = atardecer.calls.drawImage.filter((d) => d.srcId === 'fondo');
-    expect(fondoAtar.length).toBeGreaterThan(0);
-    expect(fondoAtar[fondoAtar.length - 1].filter).toContain('sepia(');
-    expect(atardecer.calls.drawImage.filter((d) => d.srcId === 'fondo-noche').length).toBe(0);
+    expect(Number(atardecer.fondoNocheImg.style.opacity)).toBe(0);
+    expect(atardecer.calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
 
     // noche plena 22.5: solo la foto nocturna directa, sin filtros ni luz extra
     const noche = bootRegalo('?still=1&fade=0&hora=22.5&epoca=brisa&clima=despejado', {
@@ -704,14 +695,12 @@ describe('regalo.js · API y bucle (regresión)', () => {
     noche.step(1000);
     noche.step(1050);
     expect(noche.R.app.state.luz).toEqual({ amanecer: 0, atardecer: 0, crepusculo: 0, noche: 1 });
-    const noches = noche.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
-    expect(noches.length).toBeGreaterThan(0);
-    expect(noches.every((d) => d.filter === null && d.alpha === 1)).toBe(true);
-    expect(noche.calls.drawImage.filter((d) => d.srcId === 'fondo').length).toBe(0);
+    expect(Number(noche.fondoNocheImg.style.opacity)).toBe(1);
+    expect(noche.calls.drawImage.some((d) => d.srcId === 'fondo' || d.srcId === 'fondo-noche')).toBe(false);
   });
 
-  it('T-20: la gradación cálida se mezcla con la noche sin filtros CSS de pantalla completa', () => {
-    const { R, calls, step } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
+  it('T-20: la gradación cálida se mezcla con la noche en la capa DOM', () => {
+    const { R, step, fondoNocheImg } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
       conFondos: true,
       filtro: true,
     });
@@ -721,13 +710,7 @@ describe('regalo.js · API y bucle (regresión)', () => {
     expect(l.crepusculo).toBeCloseTo(1, 3);
     expect(l.atardecer).toBeGreaterThan(0.5);
     expect(l.noche).toBeCloseTo(0.5, 3);
-    const fondo = calls.drawImage.filter((d) => d.srcId === 'fondo');
-    expect(fondo.length).toBeGreaterThan(0);
-    expect(fondo[fondo.length - 1].filter).toBeNull();
-    const noche = calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
-    expect(noche.length).toBeGreaterThan(0);
-    expect(noche[noche.length - 1].filter).toBeNull();
-    expect(noche[noche.length - 1].alpha).toBeCloseTo(0.5, 2);
+    expect(Number(fondoNocheImg.style.opacity)).toBeCloseTo(0.5, 2);
   });
 
   it('T-20: un salto de hora recorre atardecer y crepúsculo con luz continua, sin saltos', () => {

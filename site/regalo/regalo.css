@@ -49,17 +49,28 @@ canvas {
   background: #04070a;
 }
 
-/* Imagen base de alta resolución: se dibuja en el lienzo de pantalla y la
-   capa de píxeles viva (384×216) se compone encima. */
+/* Fotos HD en capas del compositor. La noche cambia opacidad sin volver a
+   rasterizar ambas fotos dentro del canvas en cada fotograma. */
 .fondo {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  display: block;
+  width: 384px;
+  height: 216px;
+  object-fit: fill;
+  opacity: 1;
   pointer-events: none;
+  will-change: opacity;
 }
 
-/* Lienzo de pantalla: backing 384·k × 216·k, CSS ajustado al encaje 16:9. */
+#fondo-noche {
+  opacity: 0;
+}
+
+/* Solo arte vivo. El backing se mantiene a 2× lógico; la foto HD vive debajo
+   como imagen y el navegador la mezcla en el compositor. */
 .bosque {
   position: fixed;
   left: 0;
@@ -67,7 +78,8 @@ canvas {
   display: block;
   width: 384px;
   height: 216px;
-  background: #04070a;
+  z-index: 1;
+  background: transparent;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
