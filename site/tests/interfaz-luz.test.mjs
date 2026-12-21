@@ -241,7 +241,7 @@ describe('luz.js · amanecer → día → atardecer → noche (T-20)', () => {
     expect(HTML.indexOf('src="luz.js"')).toBeGreaterThan(-1);
     expect(HTML.indexOf('src="luz.js"')).toBeLessThan(HTML.indexOf('src="regalo.js"'));
     expect(REGALO_JS).toContain('R.luz');
-    expect(REGALO_JS).toContain('filtroDia');
+    expect(REGALO_JS).not.toContain('sctx.filter');
     expect(REGALO_JS).toContain('luzVista');
   });
 });

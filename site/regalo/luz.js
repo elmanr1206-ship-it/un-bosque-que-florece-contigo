@@ -1,8 +1,9 @@
 /* Un bosque que florece contigo · luz natural por hora (T-20).
    Amanecer → día pleno → atardecer → crepúsculo → noche. Calcula pesos
    continuos (C1, velocidad nula en los extremos) a partir de la hora y la
-   noche visibles, filtra la foto diurna y pinta halos/velos suaves sobre la
-   composición de alta resolución. Sin recursos externos ni aleatoriedad. */
+   noche visibles, y pinta halos/velos suaves sobre la composición. Mantiene
+   el tratamiento por capas para evitar filtros CSS de pantalla completa.
+   Sin recursos externos ni aleatoriedad. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -37,9 +38,9 @@
     };
   }
 
-  /* Filtro CSS de canvas para la foto diurna. En día pleno devuelve '' para
-     que la imagen de referencia quede intacta; amanecer es más fresco y
-     atardecer más dorado/cálido. */
+  /* Cadena opcional para consumidores que quieran filtrar una imagen. El
+     bucle principal usa las capas ligeras de aplicar() para evitar filtrar
+     la fotografía completa en cada fotograma. */
   function filtroDia(p) {
     if (!p) return '';
     const a = clamp01(p.amanecer || 0);
@@ -129,13 +130,6 @@
         [0.78, 'rgba(186, 130, 190, 0.10)'],
         [1, 'rgba(120, 110, 190, 0)'],
       ], 'screen', a * 0.88, w, h);
-      // neblina baja entre pradera y arroyo
-      capaLineal(ctx, 0, 0.48, 0, 1, [
-        [0, 'rgba(220, 226, 246, 0)'],
-        [0.32, 'rgba(214, 222, 244, 0.80)'],
-        [0.62, 'rgba(206, 216, 238, 0.38)'],
-        [1, 'rgba(190, 204, 232, 0)'],
-      ], 'screen', a * 0.26, w, h);
       // borde superior fresco en sombra
       capaLineal(ctx, 0, 0, 0, 0.40, [
         [0, 'rgba(24, 44, 86, 0.62)'],
@@ -160,12 +154,6 @@
         [0.76, 'rgba(214, 86, 120, 0.12)'],
         [1, 'rgba(160, 80, 160, 0)'],
       ], 'screen', b * 0.92, w, h);
-      // cálido extra en sombras medias (soft-light)
-      glowElipse(ctx, 0.68, 0.34, 0.55, 0.5, [
-        [0, 'rgba(255, 186, 104, 0.60)'],
-        [0.55, 'rgba(255, 140, 90, 0.26)'],
-        [1, 'rgba(255, 120, 100, 0)'],
-      ], 'soft-light', b * 0.7, w, h);
       // sombras violáceas en primer plano
       capaLineal(ctx, 0, 0.52, 0, 1, [
         [0, 'rgba(70, 48, 112, 0)'],

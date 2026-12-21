@@ -132,10 +132,6 @@
     // imagen de referencia y no un cielo pintado a mano sobre la foto diurna.
     const fondoNocheImg = document.getElementById('fondo-noche');
     let fondoNocheListo = false;
-    // T-20: `opacity()` en canvas evita el sesgo de 8 bits de `globalAlpha`
-    // en rasterizado software; si el navegador no soporta filtros de canvas
-    // (Safari < 18) el fundido usa `globalAlpha`.
-    const nocheFiltro = 'filter' in sctx;
     function nocheDisponible() {
       return !!(fondoNocheImg && fondoNocheImg.complete && fondoNocheImg.naturalWidth > 0);
     }
@@ -772,34 +768,19 @@
           // la foto nocturna ya trae su luz, sus estrellas y sus constelaciones
           sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
         } else {
-          // T-20: la foto diurna recibe el filtro de luz de amanecer/atardecer
-          // (en día pleno el filtro es '' y la foto queda intacta).
-          const filtroLuz =
-            R.luz && typeof R.luz.filtroDia === 'function' ? R.luz.filtroDia(luzVista) : '';
-          if (nocheFiltro) {
-            sctx.filter = filtroLuz || 'none';
-            sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
-            sctx.filter = 'none';
-          } else {
-            sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
-          }
+          // El tinte se pinta con capas de luz ligeras. Evita aplicar CSS
+          // filters sobre la fotografía completa en cada fotograma.
+          sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
           // la foto nocturna trae su propia luz: el grado diurno (calidez,
           // lluvia, niebla) queda debajo y la foto de noche entra encima con
           // su peso; sin foto de noche el tinte nocturno usa la noche visible.
           aplicarGrado(sctx, bgCanvas, snapVista, screenCv.width, screenCv.height, fondoNocheListo ? 0 : nocheVista);
           if (nocheFoto > 0.001) {
-            // T-20: la foto nocturna entra con `opacity()` (mezcla exacta a
-            // cualquier peso, también en rasterizado software) o con
-            // `globalAlpha` si el lienzo no soporta filtros.
-            if (nocheFiltro) {
-              sctx.filter = 'opacity(' + nocheFoto.toFixed(4) + ')';
-              sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
-              sctx.filter = 'none';
-            } else {
-              sctx.globalAlpha = nocheFoto;
-              sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
-              sctx.globalAlpha = 1;
-            }
+            // Opacidad nativa evita rasterizar un filtro CSS de pantalla
+            // completa en cada cuadro de la transición.
+            sctx.globalAlpha = nocheFoto;
+            sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
+            sctx.globalAlpha = 1;
           }
           // T-20: halo y velo de la fase visible sobre la foto compuesta
           // (antes del fotograma vivo, que conserva sus píxeles nítidos).
@@ -807,7 +788,6 @@
             R.luz.aplicar(sctx, luzVista, {
               w: screenCv.width,
               h: screenCv.height,
-              conFiltro: nocheFiltro,
             });
           }
         }
