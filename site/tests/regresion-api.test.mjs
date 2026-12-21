@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REGALO_SRC = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8');
+const LUZ_SRC = fs.readFileSync(path.join(SITE, 'regalo', 'luz.js'), 'utf8');
 const W = 384;
 const H = 216;
 
@@ -17,6 +18,14 @@ function makeCtx(log, conFiltro = false) {
     fillStyle: '#000',
     clearRect() {},
     fillRect() {},
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    translate() {},
+    scale() {},
     drawImage(src, dx, dy, dw, dh) {
       if (log) {
         log.drawImage.push({
@@ -339,6 +348,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810, conFondos
   sandbox.SOLAZ = { ctx2d: {} };
 
   const context = vm.createContext(sandbox);
+  vm.runInContext(LUZ_SRC, context, { filename: 'luz.js' });
   vm.runInContext(REGALO_SRC, context, { filename: 'regalo.js' });
 
   function step(now) {
@@ -642,6 +652,121 @@ describe('regalo.js · API y bucle (regresión)', () => {
     for (let i = 0; i < 140; i++) avanzar(50);
     expect(R.app.state.nightVista).toBe(0);
     expect(R.app.state.hourVista).toBeCloseTo(14, 6);
+  });
+
+  it('T-20: luz natural por hora tiñe amanecer/atardecer y deja intactos día pleno y noche plena', () => {
+    const amanecer = bootRegalo('?still=1&fade=0&hora=6.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    amanecer.step(1000);
+    amanecer.step(1050);
+    const lAman = amanecer.R.app.state.luz;
+    expect(lAman.amanecer).toBeGreaterThan(0.9);
+    expect(lAman.atardecer).toBe(0);
+    expect(lAman.crepusculo).toBe(0);
+    const fondoAman = amanecer.calls.drawImage.filter((d) => d.srcId === 'fondo');
+    expect(fondoAman.length).toBeGreaterThan(0);
+    expect(fondoAman[fondoAman.length - 1].filter).toContain('brightness(');
+    expect(amanecer.calls.drawImage.filter((d) => d.srcId === 'fondo-noche').length).toBe(0);
+
+    // tarde 14.5: el día de referencia queda sin filtro ni capa de luz
+    const tarde = bootRegalo('?still=1&fade=0&hora=14.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    tarde.step(1000);
+    tarde.step(1050);
+    expect(tarde.R.app.state.luz).toEqual({ amanecer: 0, atardecer: 0, crepusculo: 0, noche: 0 });
+    const fondoTarde = tarde.calls.drawImage.filter((d) => d.srcId === 'fondo');
+    expect(fondoTarde.length).toBeGreaterThan(0);
+    expect(fondoTarde.every((d) => d.filter === null)).toBe(true);
+
+    // atardecer 18.5: luz dorada, aún sin foto nocturna
+    const atardecer = bootRegalo('?still=1&fade=0&hora=18.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    atardecer.step(1000);
+    atardecer.step(1050);
+    const lAtar = atardecer.R.app.state.luz;
+    expect(lAtar.atardecer).toBeGreaterThan(0.9);
+    expect(lAtar.amanecer).toBe(0);
+    expect(lAtar.noche).toBe(0);
+    const fondoAtar = atardecer.calls.drawImage.filter((d) => d.srcId === 'fondo');
+    expect(fondoAtar.length).toBeGreaterThan(0);
+    expect(fondoAtar[fondoAtar.length - 1].filter).toContain('sepia(');
+    expect(atardecer.calls.drawImage.filter((d) => d.srcId === 'fondo-noche').length).toBe(0);
+
+    // noche plena 22.5: solo la foto nocturna directa, sin filtros ni luz extra
+    const noche = bootRegalo('?still=1&fade=0&hora=22.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    noche.step(1000);
+    noche.step(1050);
+    expect(noche.R.app.state.luz).toEqual({ amanecer: 0, atardecer: 0, crepusculo: 0, noche: 1 });
+    const noches = noche.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
+    expect(noches.length).toBeGreaterThan(0);
+    expect(noches.every((d) => d.filter === null && d.alpha === 1)).toBe(true);
+    expect(noche.calls.drawImage.filter((d) => d.srcId === 'fondo').length).toBe(0);
+  });
+
+  it('T-20: a media tarde del crepúsculo el filtro diurno no se mezcla con opacity() de la noche', () => {
+    const { R, calls, step } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    step(1000);
+    step(1050);
+    const l = R.app.state.luz;
+    expect(l.crepusculo).toBeCloseTo(1, 3);
+    expect(l.atardecer).toBeGreaterThan(0.5);
+    expect(l.noche).toBeCloseTo(0.5, 3);
+    const fondo = calls.drawImage.filter((d) => d.srcId === 'fondo');
+    expect(fondo.length).toBeGreaterThan(0);
+    expect(fondo[fondo.length - 1].filter).toContain('sepia(');
+    const noche = calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
+    expect(noche.length).toBeGreaterThan(0);
+    expect(noche[noche.length - 1].filter).toBe('opacity(0.5000)');
+  });
+
+  it('T-20: un salto de hora recorre atardecer y crepúsculo con luz continua, sin saltos', () => {
+    const { R, snap, step } = bootRegalo('?fade=0&hora=14&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    let now = 1000;
+    const avanzar = (ms) => {
+      now += ms;
+      step(now);
+    };
+    avanzar(50);
+    avanzar(50);
+    expect(R.app.state.luz.atardecer).toBe(0);
+
+    snap.hour = 22;
+    snap.night = 1;
+    avanzar(50);
+    let prev = R.app.state.luz;
+    let maxAtar = 0;
+    let maxCrep = 0;
+    for (let i = 0; i < 120; i++) {
+      avanzar(50);
+      const l = R.app.state.luz;
+      for (const k of ['amanecer', 'atardecer', 'crepusculo', 'noche']) {
+        // en un salto de 8 h repartido en 6 s la campana del atardecer es la
+        // que más cambia por fotograma (~0.12); nunca hay un salto de golpe
+        expect(Math.abs(l[k] - prev[k])).toBeLessThan(0.13);
+      }
+      maxAtar = Math.max(maxAtar, l.atardecer);
+      maxCrep = Math.max(maxCrep, l.crepusculo);
+      prev = l;
+    }
+    // el salto atraviesa el atardecer y el crepúsculo antes de llegar a noche
+    expect(maxAtar).toBeGreaterThan(0.5);
+    expect(maxCrep).toBeGreaterThan(0.5);
+    expect(R.app.state.luz).toEqual({ amanecer: 0, atardecer: 0, crepusculo: 0, noche: 1 });
   });
 
   it('prefers-reduced-motion activa cfg.reduced y lo propaga a mundo e isla', () => {

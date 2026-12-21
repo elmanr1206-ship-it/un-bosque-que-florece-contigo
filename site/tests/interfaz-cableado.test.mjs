@@ -25,6 +25,7 @@ describe('Cableado de regalo (interfaz)', () => {
       'mundo-letras.js',
       'mundo-nota.js',
       'mundo-hd.js',
+      'luz.js',
       'regalo.js',
     ]);
     // vida-anclas.js debe ir antes de vida.js (REQ-02)
@@ -33,6 +34,8 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(srcs.indexOf('engine.js')).toBeLessThan(srcs.indexOf('bosque-base.js'));
     // T-15: el ambiente sonoro se cablea antes del bucle principal
     expect(srcs.indexOf('ambiente.js')).toBeLessThan(srcs.indexOf('regalo.js'));
+    // T-20: la luz natural por hora se cablea antes del bucle principal
+    expect(srcs.indexOf('luz.js')).toBeLessThan(srcs.indexOf('regalo.js'));
   });
 
   it('index.html no tiene texto visible en el cuerpo y declara viewport', () => {

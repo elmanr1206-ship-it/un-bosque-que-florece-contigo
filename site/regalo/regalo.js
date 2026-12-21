@@ -450,6 +450,11 @@
     let nocheVista = clamp01(snap0.night || 0);
     let horaPrev = snap0.hour;
     let horaVista = snap0.hour;
+    // T-20: pesos de luz natural visibles (amanecer/atardecer/crepúsculo/noche)
+    let luzVista =
+      R.luz && typeof R.luz.pesos === 'function'
+        ? R.luz.pesos(horaVista, nocheVista)
+        : { amanecer: 0, atardecer: 0, crepusculo: 0, noche: nocheVista };
     let saltoNoche = null; // { from, t, dur }
     let saltoHora = null; // { from, delta, to, t, dur }
     let saltoPendiente = false;
@@ -710,6 +715,13 @@
       // reloj, la brújula y el snapshot expuesto siguen con el estado real.
       const snapVista = Object.assign({}, snap, { night: nocheVista, hour: horaVista });
       const nocheFoto = fondoNocheListo ? nocheVista : 0;
+      // T-20: la luz natural sigue la hora y la noche visibles (también
+      // durante un salto de la brújula), de modo que el día se vuelve
+      // amanecer/atardecer/crepúsculo de forma continua.
+      luzVista =
+        R.luz && typeof R.luz.pesos === 'function'
+          ? R.luz.pesos(horaVista, nocheVista)
+          : { amanecer: 0, atardecer: 0, crepusculo: 0, noche: nocheVista };
 
       // brújula, isla y vida
       R.brujula.update(dtReal, t, snap, pointer.inside ? pointer.x : -999, pointer.inside ? pointer.y : -999, pointer.inside);
@@ -760,7 +772,17 @@
           // la foto nocturna ya trae su luz, sus estrellas y sus constelaciones
           sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
         } else {
-          sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
+          // T-20: la foto diurna recibe el filtro de luz de amanecer/atardecer
+          // (en día pleno el filtro es '' y la foto queda intacta).
+          const filtroLuz =
+            R.luz && typeof R.luz.filtroDia === 'function' ? R.luz.filtroDia(luzVista) : '';
+          if (nocheFiltro) {
+            sctx.filter = filtroLuz || 'none';
+            sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
+            sctx.filter = 'none';
+          } else {
+            sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
+          }
           // la foto nocturna trae su propia luz: el grado diurno (calidez,
           // lluvia, niebla) queda debajo y la foto de noche entra encima con
           // su peso; sin foto de noche el tinte nocturno usa la noche visible.
@@ -778,6 +800,15 @@
               sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
               sctx.globalAlpha = 1;
             }
+          }
+          // T-20: halo y velo de la fase visible sobre la foto compuesta
+          // (antes del fotograma vivo, que conserva sus píxeles nítidos).
+          if (R.luz && typeof R.luz.aplicar === 'function') {
+            R.luz.aplicar(sctx, luzVista, {
+              w: screenCv.width,
+              h: screenCv.height,
+              conFiltro: nocheFiltro,
+            });
           }
         }
         if (mundoVivo) mundoVivo.drawBase(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
@@ -855,6 +886,7 @@
           night: s.night,
           nightVista: nocheVista,
           hourVista: horaVista,
+          luz: luzVista,
           rain: s.rain,
           fog: s.fog,
           wind: s.wind,
