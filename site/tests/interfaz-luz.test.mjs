@@ -186,12 +186,14 @@ describe('luz.js · amanecer → día → atardecer → noche (T-20)', () => {
     luz.aplicar(atar.ctx, luz.pesos(18.5, 0), { w: W, h: H });
     const crep = fakeCtx();
     luz.aplicar(crep.ctx, luz.pesos(19.5, 0.5), { w: W, h: H });
+    const mezcla = fakeCtx();
+    luz.aplicar(mezcla.ctx, luz.pesos(18.5, 0.5), { w: W, h: H });
 
     for (const f of [aman, atar, crep]) {
       expect(f.ops.some((o) => o.tipo === 'linear' && o.stops.length > 1)).toBe(true);
       expect(f.ops.some((o) => o.tipo === 'radial' && o.stops.length > 1)).toBe(true);
       const rellenos = f.ops.filter((o) => o.tipo === 'fillRect');
-      expect(rellenos.length).toBeGreaterThan(2);
+      expect(rellenos.length).toBeGreaterThan(1);
       expect(rellenos.some((o) => o.comp === 'screen')).toBe(true);
       expect(rellenos.some((o) => o.comp === 'multiply')).toBe(true);
       for (const r of rellenos) {
@@ -214,10 +216,21 @@ describe('luz.js · amanecer → día → atardecer → noche (T-20)', () => {
     expect(firma(aman)).not.toBe(firma(atar));
     expect(firma(crep)).not.toBe(firma(atar));
     expect(firma(crep)).not.toBe(firma(aman));
-    // el crepúsculo añade su velo violeta sobre el atardecer
+    const screenSolo = atar.ops.filter((o) => o.tipo === 'fillRect' && o.comp === 'screen').reduce((s, o) => s + o.alpha, 0);
+    const screenMezcla = mezcla.ops.filter((o) => o.tipo === 'fillRect' && o.comp === 'screen').reduce((s, o) => s + o.alpha, 0);
+    expect(screenMezcla).toBeLessThan(screenSolo + 0.22);
+    // La gradación conserva ambiente, pero limita la capa aditiva para que
+    // el bosque no quede lavado cuando el salto horario cruza la fase máxima.
+    for (const f of [aman, atar, crep]) {
+      const rellenos = f.ops.filter((o) => o.tipo === 'fillRect');
+      expect(Math.max(...rellenos.map((o) => o.alpha))).toBeLessThanOrEqual(0.2);
+    }
+    // todas las fases, incluso el solape, se resuelven en dos capas
     const capasAman = aman.ops.filter((o) => o.tipo === 'fillRect').length;
     const capasCrep = crep.ops.filter((o) => o.tipo === 'fillRect').length;
-    expect(capasCrep).toBeGreaterThan(capasAman);
+    expect(capasAman).toBe(2);
+    expect(capasCrep).toBe(2);
+    expect(mezcla.ops.filter((o) => o.tipo === 'fillRect')).toHaveLength(2);
   });
 
   it('aplicar es seguro en contextos sin gradientes (respaldo de tests/Safari antiguo)', () => {

@@ -26,6 +26,7 @@ describe('Cableado de regalo (interfaz)', () => {
       'mundo-nota.js',
       'mundo-hd.js',
       'luz.js',
+      'portal.js',
       'regalo.js',
     ]);
     // vida-anclas.js debe ir antes de vida.js (REQ-02)
@@ -36,6 +37,7 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(srcs.indexOf('ambiente.js')).toBeLessThan(srcs.indexOf('regalo.js'));
     // T-20: la luz natural por hora se cablea antes del bucle principal
     expect(srcs.indexOf('luz.js')).toBeLessThan(srcs.indexOf('regalo.js'));
+    expect(srcs.indexOf('portal.js')).toBeLessThan(srcs.indexOf('regalo.js'));
   });
 
   it('index.html no tiene texto visible en el cuerpo y declara viewport', () => {
@@ -45,6 +47,7 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(body).toBeTruthy();
     const visibleText = body[1]
       .replace(/<script[\s\S]*?<\/script>/g, '')
+      .replace(/<section\s+id="cielo-apartado"[\s\S]*?<\/section>/g, '')
       .replace(/<[^>]+>/g, '')
       .trim();
     expect(visibleText).toBe('');
@@ -55,7 +58,9 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(CSS).toMatch(/\.isla__btn:focus-visible[\s\S]*?\.isla__range:focus-visible\s*\{[^}]*outline:\s*none;/);
     const outlines = [...CSS.matchAll(/outline\s*:\s*([^;]+);/g)].map((m) => m[1].trim());
     expect(outlines.length).toBeGreaterThan(0);
-    expect(outlines.every((v) => v === 'none')).toBe(true);
+    expect(CSS).toMatch(/\.isla__btn:focus-visible[\s\S]*?outline:\s*none;/);
+    expect(CSS).toContain('.inicio__abrir:focus-visible');
+    expect(CSS).toContain('.cielo-apartado__cerrar:focus-visible');
     expect(CSS).toMatch(/\.isla__sr-only\s*\{/);
     expect(CSS).toMatch(/\.isla__btn\[hidden\],\s*\.isla__range\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
   });

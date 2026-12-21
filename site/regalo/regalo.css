@@ -49,6 +49,190 @@ canvas {
   background: #04070a;
 }
 
+.inicio[hidden],
+.cielo-apartado[hidden] {
+  display: none !important;
+}
+
+.inicio {
+  --luz-x: 36%;
+  --luz-y: 48%;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  background: #071017;
+  opacity: 1;
+  transition: opacity 1050ms cubic-bezier(0.22, 0.72, 0.18, 1);
+}
+
+.inicio__imagen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.inicio__luz,
+.inicio__destello {
+  position: absolute;
+  left: var(--luz-x);
+  top: var(--luz-y);
+  width: clamp(190px, 29vmin, 460px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.inicio__luz {
+  background: radial-gradient(circle, rgba(255, 204, 132, 0.28) 0, rgba(252, 172, 93, 0.13) 29%, rgba(235, 156, 91, 0.045) 54%, transparent 73%);
+  mix-blend-mode: screen;
+  animation: farol-respira 3.2s ease-in-out infinite;
+}
+
+.inicio__abrir {
+  position: absolute;
+  left: var(--luz-x);
+  top: var(--luz-y);
+  width: clamp(74px, 10vmin, 150px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.inicio__abrir:focus-visible {
+  outline: 2px dashed rgba(255, 223, 166, 0.9);
+  outline-offset: 5px;
+}
+
+.inicio__destello {
+  z-index: 2;
+  width: min(95vmax, 1300px);
+  background: radial-gradient(circle, rgba(255, 196, 121, 0.32) 0, rgba(246, 170, 100, 0.17) 20%, rgba(241, 157, 105, 0.055) 43%, transparent 68%);
+  opacity: 0;
+}
+
+.inicio--noche .inicio__luz {
+  background: radial-gradient(circle, rgba(255, 195, 119, 0.2) 0, rgba(234, 159, 91, 0.09) 30%, rgba(188, 126, 82, 0.035) 54%, transparent 73%);
+}
+
+.inicio--noche .inicio__destello {
+  background: radial-gradient(circle, rgba(247, 186, 109, 0.2) 0, rgba(211, 139, 82, 0.1) 20%, rgba(160, 101, 73, 0.035) 44%, transparent 68%);
+}
+
+.inicio--abriendo {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.inicio--abriendo .inicio__destello {
+  animation: destello-farol 1050ms ease-out both;
+}
+
+@keyframes farol-respira {
+  0%, 100% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.96); }
+  46% { opacity: 0.94; transform: translate(-50%, -50%) scale(1.045); }
+  59% { opacity: 0.77; transform: translate(-50%, -50%) scale(0.99); }
+  76% { opacity: 0.88; transform: translate(-50%, -50%) scale(1.02); }
+}
+
+@keyframes destello-farol {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.48); }
+  18% { opacity: 0.7; transform: translate(-50%, -50%) scale(0.9); }
+  43% { opacity: 0.34; transform: translate(-50%, -50%) scale(1.14); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.42); }
+}
+
+.cielo-apartado {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  background: #030918;
+  opacity: 0;
+  transition: opacity 720ms cubic-bezier(0.22, 0.72, 0.18, 1);
+  cursor: auto;
+}
+
+.cielo-apartado--abierto {
+  opacity: 1;
+}
+
+.cielo-apartado::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 55% 46%, rgba(109, 148, 228, 0.035), transparent 64%), linear-gradient(180deg, rgba(3, 9, 24, 0.025), rgba(3, 9, 24, 0.075));
+  animation: cielo-velo 11s ease-in-out infinite alternate;
+}
+
+.cielo-apartado__imagen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: scale(1.005);
+  animation: cielo-deriva 28s ease-in-out infinite alternate;
+}
+
+.cielo-apartado__cerrar {
+  position: absolute;
+  z-index: 2;
+  top: max(20px, env(safe-area-inset-top, 0px));
+  right: max(22px, env(safe-area-inset-right, 0px));
+  min-width: 92px;
+  padding: 9px 13px;
+  border: 1px solid rgba(172, 199, 242, 0.48);
+  border-radius: 2px;
+  background: rgba(5, 13, 31, 0.82);
+  color: #c9d9f4;
+  font: 12px/1.2 'Departure Mono', ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 0 20px rgba(72, 112, 190, 0.12);
+}
+
+.cielo-apartado__cerrar:focus-visible {
+  outline: 2px dashed #9db9ec;
+  outline-offset: 4px;
+}
+
+@keyframes cielo-deriva {
+  from { transform: scale(1.005) translate3d(0, 0, 0); }
+  to { transform: scale(1.015) translate3d(-0.08%, 0.05%, 0); }
+}
+
+@keyframes cielo-velo {
+  from { opacity: 0.64; }
+  to { opacity: 1; }
+}
+
+@media (max-aspect-ratio: 1/1) and (max-width: 760px) {
+  .inicio { --luz-x: 50%; --luz-y: 48%; }
+  .inicio__imagen { object-position: 32% center; }
+  .cielo-apartado__imagen { object-position: 58% center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inicio,
+  .cielo-apartado { transition: none; }
+  .inicio__luz,
+  .inicio__destello,
+  .cielo-apartado__imagen,
+  .cielo-apartado::after { animation: none; }
+}
+
 /* Fotos HD en capas del compositor. La noche cambia opacidad sin volver a
    rasterizar ambas fotos dentro del canvas en cada fotograma. */
 .fondo {

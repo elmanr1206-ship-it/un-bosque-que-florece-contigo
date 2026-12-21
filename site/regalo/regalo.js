@@ -82,13 +82,15 @@
     };
     const reduceMQ = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const dia = num('dia');
+    const still = flag('still', false);
     const out = {
       hour: num('hora'),
       epoch: q.get('epoca'),
       weather: q.get('clima'),
       bias: q.get('sesgo'),
       dayMinutes: dia != null && dia > 0.05 ? dia : DAY_MIN,
-      still: flag('still', false),
+      still: still,
+      intro: flag('intro', !still && q.get('hora') == null),
       pinned: flag('pinned', false),
       reduced: flag('reduced', reduceMQ),
       fs: flag('fs', true),
@@ -107,6 +109,7 @@
 
     /* ---------- DOM ---------- */
     const screenCv = document.getElementById('bosque');
+    const introRoot = document.getElementById('inicio');
     const velo = document.getElementById('velo');
     const islaRoot = document.getElementById('isla');
     const motaCv = document.getElementById('mota');
@@ -419,7 +422,14 @@
       updatePointer(e);
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
       if (e.target && e.target.closest && e.target.closest('.mundo-nota')) return;
+      if (e.target && e.target.closest && (e.target.closest('#inicio') || e.target.closest('#cielo-apartado'))) return;
       if (!pointer.inside) return;
+      // T-21: el cielo y las constelaciones abren su apartado solo de noche.
+      if (portalApi && nocheVista > 0.22 && pointer.x > 245 && pointer.x < 313 && pointer.y >= 1 && pointer.y < 104) {
+        portalApi.openCielo();
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
       // T-20: piedra, cofre y picnic abren su nota y consumen el gesto
       if (mundoVivo && mundoVivo.pointerDown(pointer.x, pointer.y, pointer.type)) {
         if (e.cancelable) e.preventDefault();
@@ -550,7 +560,15 @@
     let astroHover = false;
     let lastSnap = snap0;
     let lastVirt = active;
+    let portalApi = null;
     const perf = { frames: 0, drawMs: 0, lastDrawMs: 0 };
+
+    function startLoop() {
+      if (running) return;
+      running = true;
+      last = 0;
+      raf = requestAnimationFrame(loop);
+    }
 
     function reveal() {
       if (!velo) return;
@@ -788,8 +806,9 @@
     /* ---------- arranque ---------- */
     layout();
     if (!cfg.fade && velo) velo.style.display = 'none';
-    running = true;
-    raf = requestAnimationFrame(loop);
+    const introVisible = !!(cfg.intro && introRoot);
+    if (introRoot) introRoot.hidden = !introVisible;
+    if (!introVisible) startLoop();
 
     function pickArg(a, b) {
       if (typeof a === 'string') return pick({ kind: a, value: b });
@@ -805,8 +824,10 @@
       brujula: R.brujula,
       mundoVivo: mundoVivo,
       isla: islaApi,
+      portal: null,
       pick: pickArg,
       layout,
+      start: startLoop,
       get t() {
         return t;
       },
@@ -875,8 +896,19 @@
         running = false;
         cancelAnimationFrame(raf);
         if (islaApi) islaApi.destroy();
+        if (portalApi) portalApi.destroy();
       },
     };
+    if (R.portal && typeof R.portal.init === 'function') {
+      portalApi = R.portal.init({
+        root: document.getElementById('regalo'),
+        intro: introVisible,
+        reduced: cfg.reduced,
+        isNight: () => nocheVista > 0.32,
+        onStart: startLoop,
+      });
+      R.app.portal = portalApi;
+    }
   }
 
   if (document.readyState === 'loading') {

@@ -46,11 +46,11 @@
     const a = clamp01(p.amanecer || 0);
     const b = clamp01(p.atardecer || 0);
     if (a < 0.002 && b < 0.002) return '';
-    const br = 1 - 0.08 * a - 0.09 * b;
-    const sat = 1 - 0.14 * a + 0.10 * b;
-    const con = 1 - 0.02 * a + 0.04 * b;
-    const hue = 7 * a - 8 * b;
-    const sep = 0.03 * a + 0.10 * b;
+    const br = 1 - 0.035 * a - 0.045 * b;
+    const sat = 1 - 0.07 * a + 0.035 * b;
+    const con = 1 + 0.015 * a + 0.02 * b;
+    const hue = 4 * a - 5 * b;
+    const sep = 0.015 * a + 0.045 * b;
     let s =
       'brightness(' + br.toFixed(4) + ') saturate(' + sat.toFixed(4) +
       ') contrast(' + con.toFixed(4) + ')';
@@ -100,6 +100,18 @@
     ctx.restore();
   }
 
+  function mezclarRGB(colores, pesos) {
+    let suma = 0;
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < colores.length; i++) {
+      const p = pesos[i] > 0 ? pesos[i] : 0;
+      suma += p;
+      for (let canal = 0; canal < 3; canal++) rgb[canal] += colores[i][canal] * p;
+    }
+    if (suma <= 0) return 'rgb(90, 100, 145)';
+    return 'rgb(' + rgb.map((v) => Math.round(v / suma)).join(', ') + ')';
+  }
+
   /* Pinta la luz de la fase visible sobre la pantalla de alta resolución.
      `opts = { w, h, conFiltro?, sinNoche? }`; no toca día pleno ni noche
      plena (pesos nulos) y se degrada sin error si faltan gradientes. */
@@ -112,78 +124,36 @@
     const a = clamp01(p.amanecer || 0);
     const b = clamp01(p.atardecer || 0);
     const c = clamp01(p.crepusculo || 0);
+    // Cuando un salto horario atraviesa la frontera del día y la noche,
+    // amanecer/atardecer y crepúsculo pueden estar activos a la vez. Atenúa
+    // la tinta cálida según crece el velo nocturno para que no se apilen como
+    // tres focos saturados durante el fundido.
+    const aFase = a * (1 - 0.48 * c);
+    const bFase = b * (1 - 0.62 * c);
 
-    /* ---------- AMANECER ---------- */
-    if (a > 0.002) {
-      // ambiente fresco (multiply azul suave de arriba abajo)
-      capaLineal(ctx, 0, 0, 0, 1, [
-        [0, 'rgba(122, 148, 206, 0.78)'],
-        [0.40, 'rgba(150, 172, 218, 0.46)'],
-        [0.68, 'rgba(206, 194, 228, 0.26)'],
-        [1, 'rgba(84, 104, 146, 0.60)'],
-      ], 'multiply', a * 0.34, w, h);
-      // resplandor de horizonte en el claro (melocotón → rosa → violeta)
-      glowElipse(ctx, 0.715, 0.43, 0.40, 0.44, [
-        [0, 'rgba(255, 236, 198, 0.92)'],
-        [0.22, 'rgba(255, 200, 152, 0.62)'],
-        [0.50, 'rgba(255, 150, 142, 0.26)'],
-        [0.78, 'rgba(186, 130, 190, 0.10)'],
-        [1, 'rgba(120, 110, 190, 0)'],
-      ], 'screen', a * 0.42, w, h);
-      // borde superior fresco en sombra
-      capaLineal(ctx, 0, 0, 0, 0.40, [
-        [0, 'rgba(24, 44, 86, 0.62)'],
-        [1, 'rgba(24, 44, 86, 0)'],
-      ], 'multiply', a * 0.28, w, h);
-    }
+    /* Una capa de ambiente + un halo. Mezcla el tono dominante de las fases
+       activas para que un salto rápido no pinte tres gradientes de pantalla
+       completa encima (principal fuente del tirón de GPU y del lavado). */
+    const pesosFase = [aFase * 0.9, bFase, c * 0.9];
+    const ambiente = Math.min(0.2, aFase * 0.2 + bFase * 0.19 + c * 0.18);
+    const halo = Math.min(0.2, aFase * 0.15 + bFase * 0.17 + c * 0.085);
+    if (ambiente <= 0.002 && halo <= 0.002) return;
+    const arriba = mezclarRGB([[94, 119, 174], [177, 119, 82], [56, 66, 125]], pesosFase);
+    const medio = mezclarRGB([[127, 132, 174], [173, 103, 91], [83, 69, 124]], pesosFase);
+    const abajo = mezclarRGB([[51, 65, 102], [64, 43, 88], [24, 30, 69]], pesosFase);
+    capaLineal(ctx, 0, 0, 0.18, 1, [
+      [0, arriba],
+      [0.46, medio],
+      [1, abajo],
+    ], 'multiply', ambiente, w, h);
 
-    /* ---------- ATARDECER ---------- */
-    if (b > 0.002) {
-      // luz dorada envolvente (multiply cálido)
-      capaLineal(ctx, 0, 0, 0.25, 1, [
-        [0, 'rgba(255, 190, 120, 0.90)'],
-        [0.38, 'rgba(255, 168, 106, 0.78)'],
-        [0.68, 'rgba(224, 128, 124, 0.68)'],
-        [1, 'rgba(140, 88, 142, 0.74)'],
-      ], 'multiply', b * 0.28, w, h);
-      // sol bajo en el claro: halo naranja-dorado
-      glowElipse(ctx, 0.705, 0.44, 0.42, 0.46, [
-        [0, 'rgba(255, 220, 138, 0.95)'],
-        [0.20, 'rgba(255, 170, 84, 0.72)'],
-        [0.46, 'rgba(255, 110, 74, 0.34)'],
-        [0.76, 'rgba(214, 86, 120, 0.12)'],
-        [1, 'rgba(160, 80, 160, 0)'],
-      ], 'screen', b * 0.42, w, h);
-      // sombras violáceas en primer plano
-      capaLineal(ctx, 0, 0.52, 0, 1, [
-        [0, 'rgba(70, 48, 112, 0)'],
-        [0.55, 'rgba(72, 46, 108, 0.52)'],
-        [1, 'rgba(46, 30, 84, 0.82)'],
-      ], 'multiply', b * 0.26, w, h);
-    }
-
-    /* ---------- CREPÚSCULO (cruce día↔noche) ---------- */
-    if (c > 0.002) {
-      // terciopelo violeta-azul que unifica la mezcla
-      capaLineal(ctx, 0, 0, 0, 1, [
-        [0, 'rgba(88, 92, 160, 0.80)'],
-        [0.42, 'rgba(132, 104, 168, 0.58)'],
-        [0.72, 'rgba(96, 78, 142, 0.58)'],
-        [1, 'rgba(40, 44, 92, 0.80)'],
-      ], 'multiply', c * 0.28, w, h);
-      // rescoldo cálido en el horizonte del claro
-      glowElipse(ctx, 0.715, 0.46, 0.36, 0.36, [
-        [0, 'rgba(255, 190, 150, 0.58)'],
-        [0.32, 'rgba(255, 132, 118, 0.32)'],
-        [0.66, 'rgba(170, 110, 170, 0.12)'],
-        [1, 'rgba(100, 90, 170, 0)'],
-      ], 'screen', c * 0.32, w, h);
-      // velo azul profundo en bordes (multiply)
-      capaLineal(ctx, 0, 0, 0, 0.35, [
-        [0, 'rgba(26, 34, 78, 0.7)'],
-        [1, 'rgba(26, 34, 78, 0)'],
-      ], 'multiply', c * 0.22, w, h);
-    }
+    const horizonte = mezclarRGB([[245, 202, 165], [248, 158, 91], [190, 135, 163]], pesosFase);
+    const resplandor = mezclarRGB([[220, 153, 157], [225, 105, 99], [119, 95, 157]], pesosFase);
+    glowElipse(ctx, 0.715, 0.45, 0.38, 0.39, [
+      [0, horizonte],
+      [0.38, resplandor],
+      [1, 'rgba(90, 90, 150, 0)'],
+    ], 'screen', halo, w, h);
   }
 
   R.luz = {

@@ -24,6 +24,23 @@
     <div id="isla" class="isla"></div>
     <canvas id="mota" class="mota" width="17" height="17" aria-hidden="true"></canvas>
     <div id="velo" class="velo" aria-hidden="true"></div>
+    <section id="inicio" class="inicio" aria-label="Portada del bosque">
+      <img class="inicio__imagen" src="portada.jpg" alt="" aria-hidden="true" />
+      <span class="inicio__luz" aria-hidden="true"></span>
+      <button class="inicio__abrir" type="button" aria-label="Entrar al bosque"></button>
+      <span class="inicio__destello" aria-hidden="true"></span>
+    </section>
+    <section
+      id="cielo-apartado"
+      class="cielo-apartado"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Cielo nocturno y constelaciones"
+      hidden
+    >
+      <img class="cielo-apartado__imagen" src="cielo-apartado.jpg" alt="Cielo estrellado con la Luna y las constelaciones de Géminis y Piscis" />
+      <button class="cielo-apartado__cerrar" type="button">Cerrar</button>
+    </section>
   </main>
 
   <script src="../propuestas/engine.js"></script>
@@ -40,6 +57,7 @@
   <script src="mundo-nota.js"></script>
   <script src="mundo-hd.js"></script>
   <script src="luz.js"></script>
+  <script src="portal.js"></script>
   <script src="regalo.js"></script>
 </body>
 </html>
