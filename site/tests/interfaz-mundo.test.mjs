@@ -342,14 +342,33 @@ describe('mundo-hd.js · secretos del claro', () => {
     expect(c.pisces.length).toBe(22);
     expect(c.piscesAristas.length).toBe(23);
 
-    // todos los astros caen dentro de la elipse del claro (nada cortado)
+    // el cielo es un polígono real (abertura del dosel), no una elipse
+    expect(Array.isArray(c.cielo)).toBe(true);
+    expect(c.cielo.length).toBeGreaterThanOrEqual(12);
+
+    // punto-en-polígono: todos los astros caen dentro de la abertura, así
+    // ninguno se dibuja encima del árbol
     const dentro = (p) => {
-      const dx = (p.x - 292) / 42;
-      const dy = (p.y - 45) / 45;
-      return dx * dx + dy * dy < 1;
+      const poly = c.cielo;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0];
+        const yi = poly[i][1];
+        const xj = poly[j][0];
+        const yj = poly[j][1];
+        if (yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
     };
     for (const p of c.geminis) expect(dentro(p)).toBe(true);
     for (const p of c.pisces) expect(dentro(p)).toBe(true);
+
+    // Géminis queda por encima de Piscis (dos figuras separadas en el cielo)
+    const medioG = c.geminis.reduce((s, p) => s + p.y, 0) / c.geminis.length;
+    const medioP = c.pisces.reduce((s, p) => s + p.y, 0) / c.pisces.length;
+    expect(medioG).toBeLessThan(medioP - 10);
 
     // Cástor y Pólux: las dos más brillantes de Géminis, arriba y juntas
     const brillantes = c.geminis.filter((p) => p.s >= 1.1);
@@ -361,6 +380,26 @@ describe('mundo-hd.js · secretos del claro', () => {
     // el nudo Alrescha (α Psc) es la estrella más a la izquierda de Piscis
     const masIzq = c.pisces.reduce((a, p) => (p.x < a.x ? p : a));
     expect(masIzq.x).toBeCloseTo(Math.min(...c.pisces.map((p) => p.x)), 6);
+  });
+
+  it('con la foto nocturna encima apaga el cielo procedural (sin doble dibujo)', () => {
+    const R = boot(['mundo-hd.js']).REGALO;
+    const api = R.mundoVivo.init({ root: null, fondo: {}, reduced: false });
+    const snap = { night: 1, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+    api.update(0.02, 4.2, snap, { x: 20, y: 20, inside: true }, { still: true }, 1);
+    expect(api.state().fotoNoche).toBe(1);
+    const ctx = makeCtx();
+    api.drawAire(ctx, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(ctx.strokes, '244, 231, 196')).toBeNaN();
+    expect(alfaDe(ctx.strokes, '198, 224, 255')).toBeNaN();
+    expect(ctx.fills.some((f) => f.startsWith('rgba(224, 236, 255,'))).toBe(false);
+
+    // en el crepúsculo (foto a medias) el cielo procedural sigue acompañando
+    api.update(0.02, 4.2, snap, { x: 20, y: 20, inside: true }, { still: true }, 0.5);
+    const crep = makeCtx();
+    api.drawAire(crep, 4.2, snap, null, 1440, 810);
+    expect(alfaDe(crep.strokes, '244, 231, 196')).toBeCloseTo(0.13, 3);
+    expect(alfaDe(crep.strokes, '198, 224, 255')).toBeCloseTo(0.13, 3);
   });
 
   it('el barquito y la botella abren su nota al tocarlos', () => {

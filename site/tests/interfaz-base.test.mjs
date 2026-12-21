@@ -10,6 +10,7 @@ const HTML = fs.readFileSync(path.join(SITE, 'regalo', 'index.html'), 'utf8');
 const CSS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.css'), 'utf8');
 const REGALO_JS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8');
 const FONDO = path.join(SITE, 'regalo', 'fondo-nuevo.jpg');
+const FONDO_NOCHE = path.join(SITE, 'regalo', 'fondo-noche.jpg');
 
 function jpegSize(buf) {
   let i = 2;
@@ -110,5 +111,22 @@ describe('base-nueva.js · pintura de la referencia nueva (T-20)', () => {
     const buf = fs.readFileSync(FONDO);
     expect(buf.length).toBeGreaterThan(500 * 1024);
     expect(jpegSize(buf)).toEqual({ w: 2688, h: 1512 });
+  });
+
+  it('T-20 noche: la referencia nocturna es otra capa base y se funde con night', () => {
+    expect(HTML).toMatch(/<img\s+id="fondo-noche"[^>]*src="fondo-noche\.jpg"/);
+    expect(REGALO_JS).toContain("getElementById('fondo-noche')");
+    expect(REGALO_JS).toContain('fondoNocheListo');
+    expect(REGALO_JS).toContain('drawImage(fondoNocheImg');
+    expect(REGALO_JS).toContain('nocheFoto');
+    expect(fs.existsSync(FONDO_NOCHE)).toBe(true);
+    const buf = fs.readFileSync(FONDO_NOCHE);
+    expect(buf.length).toBeGreaterThan(500 * 1024);
+    expect(jpegSize(buf)).toEqual({ w: 2688, h: 1512 });
+    // la noche real sustituye al tinte: la foto nocturna no se pinta encima
+    // del dosel con un polígono de cielo artificial
+    const MUNDO = fs.readFileSync(path.join(SITE, 'regalo', 'mundo-hd.js'), 'utf8');
+    expect(MUNDO).not.toContain("globalCompositeOperation = 'multiply'");
+    expect(MUNDO).toContain('fotoNoche');
   });
 });

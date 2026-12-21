@@ -127,6 +127,20 @@
       }, { once: true });
       fondoListo = fondoDisponible();
     }
+    // T-20: la referencia nocturna (misma composición, otra luz) se carga
+    // aparte y se funde con `night`, para que de noche se vea exactamente la
+    // imagen de referencia y no un cielo pintado a mano sobre la foto diurna.
+    const fondoNocheImg = document.getElementById('fondo-noche');
+    let fondoNocheListo = false;
+    function nocheDisponible() {
+      return !!(fondoNocheImg && fondoNocheImg.complete && fondoNocheImg.naturalWidth > 0);
+    }
+    if (fondoNocheImg) {
+      fondoNocheImg.addEventListener('load', () => {
+        fondoNocheListo = nocheDisponible();
+      }, { once: true });
+      fondoNocheListo = nocheDisponible();
+    }
 
     const frame = document.createElement('canvas');
     frame.width = W;
@@ -603,8 +617,11 @@
       R.vida.update(dt, t, snap, lvl);
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
       if (R.ambiente) R.ambiente.update(dtReal, snap);
-      // T-20: secretos del claro (piedra, farol, picnic, constelaciones)
-      if (mundoVivo) mundoVivo.update(dtReal, t, snap, pointer, cfg);
+      // T-20: secretos del claro (piedra, farol, picnic, constelaciones). La
+      // foto nocturna ya trae estrellas y constelaciones: se le pasa su peso
+      // para que el cielo procedural se apague cuando la foto manda.
+      const nocheFoto = fondoNocheListo ? clamp01(snap.night || 0) : 0;
+      if (mundoVivo) mundoVivo.update(dtReal, t, snap, pointer, cfg, nocheFoto);
 
       // fotograma lógico 384×216
       const t0 = performance.now();
@@ -638,8 +655,18 @@
         sctx.globalCompositeOperation = 'source-over';
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
-        sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
-        aplicarGrado(sctx, bgCanvas, snap, screenCv.width, screenCv.height);
+        if (nocheFoto >= 0.999) {
+          // la foto nocturna ya trae su luz, sus estrellas y sus constelaciones
+          sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
+        } else {
+          sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
+          aplicarGrado(sctx, bgCanvas, snap, screenCv.width, screenCv.height);
+          if (nocheFoto > 0.001) {
+            sctx.globalAlpha = nocheFoto;
+            sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
+            sctx.globalAlpha = 1;
+          }
+        }
         if (mundoVivo) mundoVivo.drawBase(sctx, t, snap, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);

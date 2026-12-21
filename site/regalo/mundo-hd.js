@@ -150,8 +150,18 @@
     });
   }
 
-  const GEMINIS = esculpir(GEMINIS_ESTRELLAS, { x: 259, y: 19, w: 26, h: 22 });
-  const PISCES = esculpir(PISCES_ESTRELLAS, { x: 266, y: 46, w: 50, h: 33 });
+  /* Abertura real del dosel, medida sobre la foto base (coordenadas 384×216):
+     el cielo nocturno y las constelaciones se recortan a esta silueta para que
+     nada se dibuje encima del árbol. */
+  const CIELO = [
+    [250, 8], [252, 2], [266, 1], [281, 5], [294, 13], [303, 21],
+    [311, 31], [315, 43], [316, 56], [314, 68], [309, 80], [304, 92],
+    [302, 101], [290, 106], [272, 107], [256, 106], [247, 100], [242, 90],
+    [240, 78], [241, 64], [243, 50], [246, 38], [251, 27], [256, 18],
+  ];
+
+  const GEMINIS = esculpir(GEMINIS_ESTRELLAS, { x: 257, y: 12, w: 36, h: 27 });
+  const PISCES = esculpir(PISCES_ESTRELLAS, { x: 268, y: 46, w: 42, h: 24 });
 
   const POLEN = [];
   const rp = rng(0x51ac);
@@ -186,6 +196,7 @@
   let pulsoPiedra = 0;
   let pulsoBote = 0;
   let pulsoBotella = 0;
+  let fotoNocheP = 0;
   let ultimo = { t: 0, snap: null, ptr: null, cfg: null };
 
   function init(opts) {
@@ -198,8 +209,9 @@
     return api;
   }
 
-  function update(dt, t, snap, ptr, cfg) {
+  function update(dt, t, snap, ptr, cfg, fotoNoche) {
     ultimo = { t: t, snap: snap || null, ptr: ptr || null, cfg: cfg || null };
+    fotoNocheP = typeof fotoNoche === 'number' ? clamp01(fotoNoche) : 0;
     const paso = typeof dt === 'number' && dt > 0 ? dt : 0;
     pulsoPiedra = Math.max(0, pulsoPiedra - paso * 1.5);
     pulsoBote = Math.max(0, pulsoBote - paso * 1.2);
@@ -209,7 +221,7 @@
     hoverBote = dentro && Math.hypot(ptr.x - BOTE.x, ptr.y - BOTE.y) < 22;
     hoverBotella = dentro && Math.hypot(ptr.x - BOTELLA.x, ptr.y - BOTELLA.y) < 20;
     const noche = snap && typeof snap.night === 'number' ? snap.night : 0;
-    hoverCielo = dentro && ptr.x > 228 && ptr.x < 332 && ptr.y >= 0 && ptr.y < 100 && noche > 0.22;
+    hoverCielo = dentro && ptr.x > 245 && ptr.x < 313 && ptr.y >= 1 && ptr.y < 104 && noche > 0.22;
   }
 
   function abrir(clave) {
@@ -311,26 +323,25 @@
     }
   }
 
-  function estrellas(ctx, t, snap, k) {
+  function estrellas(ctx, t, snap, k, fotoNoche) {
     const noche = clamp01(snap.night || 0);
     const lluvia = clamp01(snap.rain || 0);
     const niebla = clamp01(snap.fog || 0);
-    const vis = clamp01((noche - 0.18) / 0.45) * (1 - 0.6 * lluvia) * (1 - 0.45 * niebla);
+    const foto = clamp01(fotoNoche || 0);
+    // la foto nocturna ya trae el cielo estrellado y las constelaciones: el
+    // dibujo procedural se apaga a medida que la foto toma el relevo.
+    const vis = clamp01((noche - 0.18) / 0.45) * (1 - 0.6 * lluvia) * (1 - 0.45 * niebla) * (1 - foto);
     if (vis < 0.02) return;
 
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(292 * k, 45 * k, 42 * k, 45 * k, 0, 0, TAU);
+    for (let i = 0; i < CIELO.length; i++) {
+      const p = CIELO[i];
+      if (i === 0) ctx.moveTo(p[0] * k, p[1] * k);
+      else ctx.lineTo(p[0] * k, p[1] * k);
+    }
+    ctx.closePath();
     ctx.clip();
-
-    // lavado de cielo nocturno: oscurece la apertura para que las estrellas
-    // tengan contraste (en día no se dibuja nada de esto)
-    const lavado = ctx.createRadialGradient(292 * k, 45 * k, 0, 292 * k, 45 * k, 46 * k);
-    lavado.addColorStop(0, 'rgba(10, 22, 46,' + (0.42 * vis).toFixed(3) + ')');
-    lavado.addColorStop(0.72, 'rgba(10, 22, 46,' + (0.26 * vis).toFixed(3) + ')');
-    lavado.addColorStop(1, 'rgba(10, 22, 46, 0)');
-    ctx.fillStyle = lavado;
-    ctx.fillRect(244 * k, 0, 96 * k, 94 * k);
 
     for (let i = 0; i < ESTRELLAS.length; i++) {
       const s = ESTRELLAS[i];
@@ -545,7 +556,7 @@
     const cfg = ultimo.cfg;
     // reduced-motion y still congelan el parpadeo/estrellas: el claro queda quieto
     const tiempo = cfg && (cfg.reduced || cfg.still) ? 4.2 : t;
-    estrellas(ctx, tiempo, s, k);
+    estrellas(ctx, tiempo, s, k, fotoNocheP);
     farol(ctx, tiempo, s, k);
     piedra(ctx, tiempo, s, k);
     reliquia(ctx, tiempo, k, BOTE, '255, 231, 190', hoverBote, pulsoBote);
@@ -561,6 +572,7 @@
       hoverPiedra: hoverPiedra,
       hoverBote: hoverBote,
       hoverBotella: hoverBotella,
+      fotoNoche: fotoNocheP,
     };
   }
 
@@ -571,6 +583,7 @@
       geminisAristas: GEMINIS_EDGES,
       pisces: PISCES,
       piscesAristas: PISCES_EDGES,
+      cielo: CIELO,
     };
   }
 
