@@ -132,6 +132,10 @@
     // imagen de referencia y no un cielo pintado a mano sobre la foto diurna.
     const fondoNocheImg = document.getElementById('fondo-noche');
     let fondoNocheListo = false;
+    // T-20: `opacity()` en canvas evita el sesgo de 8 bits de `globalAlpha`
+    // en rasterizado software; si el navegador no soporta filtros de canvas
+    // (Safari < 18) el fundido usa `globalAlpha`.
+    const nocheFiltro = 'filter' in sctx;
     function nocheDisponible() {
       return !!(fondoNocheImg && fondoNocheImg.complete && fondoNocheImg.naturalWidth > 0);
     }
@@ -439,6 +443,25 @@
     let active = R.paletas.getState(snap0.hour, snap0.epoch, snap0.weather);
     let targetKey = active.key;
     let trans = null; // { from, to, t, dur, kind }
+    // T-20: luz nocturna que se ve en pantalla. En el paso natural sigue a la
+    // curva continua del reloj (crepúsculo/amanecer); si la hora salta desde
+    // la brújula o la API se interpola durante el fundido para que la noche
+    // caiga suavemente y nunca de golpe.
+    let nocheVista = clamp01(snap0.night || 0);
+    let horaPrev = snap0.hour;
+    let horaVista = snap0.hour;
+    let saltoNoche = null; // { from, t, dur }
+    let saltoHora = null; // { from, delta, to, t, dur }
+    let saltoPendiente = false;
+    let horaSaltoDesde = null;
+    let horaSaltoDelta = 0;
+    const mod24 = (h) => ((h % 24) + 24) % 24;
+    const difHora = (a, b) => {
+      let d = a - b;
+      if (d > 12) d -= 24;
+      else if (d < -12) d += 24;
+      return d;
+    };
     R.paletas.composite(bctx, active, null, 1);
 
     function snapshotState(virt) {
@@ -467,6 +490,18 @@
     function easeTrans(p) {
       const c = clamp01(p);
       return c * c * (3 - 2 * c);
+    }
+
+    /* T-20: noche del reloj con la misma curva continua que mundo/paletas
+       (crepúsculo 18.5→20.5, amanecer 4.5→6.5). */
+    function nocheDelReloj(hour) {
+      if (R.paletas && typeof R.paletas.nightAt === 'function') return clamp01(R.paletas.nightAt(hour));
+      const h = ((hour % 24) + 24) % 24;
+      const sm = (v) => v * v * (3 - 2 * v);
+      if (h >= 20.5 || h < 4.5) return 1;
+      if (h >= 18.5) return sm(clamp01((h - 18.5) / 2));
+      if (h >= 4.5) return 1 - sm(clamp01((h - 4.5) / 2));
+      return 0;
     }
 
     function retarget(to, snap) {
@@ -499,10 +534,12 @@
 
     /* T-20: grado de luz sobre la foto de alta resolución. En el estado de
        referencia (día claro) no se aplica nada, para que se vea exactamente
-       como la imagen; de noche/lluvia/niebla/amanecer se tiñe con la paleta
-       del mundo. */
-    function aplicarGrado(ctx, grad, snap, w, h) {
-      const night = clamp01(snap.night || 0);
+       como la imagen; con lluvia, niebla o amanecer/atardecer se tiñe con la
+       paleta del mundo. `nocheGrado` anula el tinte nocturno cuando la foto de
+       noche ya existe (ella trae su propia luz) o recibe la noche visible si
+       sólo está la foto diurna. */
+    function aplicarGrado(ctx, grad, snap, w, h, nocheGrado) {
+      const night = nocheGrado == null ? clamp01(snap.night || 0) : clamp01(nocheGrado);
       const rain = clamp01(snap.rain || 0);
       const fog = clamp01(snap.fog || 0);
       const hour = snap.hour != null ? snap.hour : 14;
@@ -585,6 +622,19 @@
       const snap = mundo.snapshot();
       lastSnap = snap;
 
+      // T-20: un salto de hora (brújula/API) no enciende la noche de golpe. Se
+      // detecta el salto y se interpola durante el fundido; el paso natural
+      // del reloj avanza de a poco y no dispara salto.
+      if (!cfg.still) {
+        const d = difHora(snap.hour, horaPrev);
+        if (Math.abs(d) > 0.2) {
+          saltoPendiente = true;
+          horaSaltoDesde = horaVista;
+          horaSaltoDelta = difHora(snap.hour, horaVista);
+        }
+      }
+      horaPrev = snap.hour;
+
       // objetivo (hora redondeada × época × clima) y disolución si cambia
       const to = R.paletas.getState(snap.hour, snap.epoch, snap.weather);
       if (to.key !== targetKey) {
@@ -610,18 +660,69 @@
       }
       lastVirt = virt;
 
+      // T-20: crepúsculo continuo. El peso nocturno visible sigue a la curva
+      // del reloj en el paso natural del tiempo (sin escalones de media hora);
+      // si hubo un salto de hora se interpola desde lo que se veía hasta la
+      // noche actual con el mismo doble suavizado del fundido de paleta, que
+      // arranca y termina con velocidad nula (sin pausa ni tirón final).
+      const durTrans = trans ? trans.dur : 6;
+      if (saltoPendiente) {
+        saltoNoche = { from: nocheVista, t: 0, dur: durTrans };
+        if (horaSaltoDesde != null) {
+          saltoHora = { from: horaSaltoDesde, delta: horaSaltoDelta, to: snap.hour, t: 0, dur: durTrans };
+          horaSaltoDesde = null;
+        }
+        saltoPendiente = false;
+      }
+      const nocheReloj = nocheDelReloj(snap.hour);
+      let objetivoNoche = nocheReloj;
+      if (saltoNoche) {
+        if (!cfg.still) saltoNoche.t += dt;
+        const p = clamp01(saltoNoche.t / saltoNoche.dur);
+        const q = easeTrans(easeTrans(p));
+        objetivoNoche = saltoNoche.from + (nocheReloj - saltoNoche.from) * q;
+        if (p >= 1) {
+          objetivoNoche = nocheReloj;
+          saltoNoche = null;
+        }
+      }
+      // sin retardo extra: la curva ya llega a 0/1 con velocidad nula
+      nocheVista = objetivoNoche;
+      if (cfg.still) {
+        horaVista = snap.hour;
+        saltoHora = null;
+      } else if (saltoHora) {
+        // la hora visible acompaña el mismo fundido (calidez, fauna del
+        // atardecer); en el paso natural es la hora continua del reloj.
+        saltoHora.t += dt;
+        const ph = clamp01(saltoHora.t / saltoHora.dur);
+        const qh = easeTrans(easeTrans(ph));
+        const deriva = difHora(snap.hour, saltoHora.to);
+        horaVista = mod24(saltoHora.from + saltoHora.delta * qh + deriva);
+        if (ph >= 1) {
+          saltoHora = null;
+          horaVista = snap.hour;
+        }
+      } else {
+        horaVista = snap.hour;
+      }
+      // todo lo que se dibuja lee la noche y la hora visibles (fundidas); el
+      // reloj, la brújula y el snapshot expuesto siguen con el estado real.
+      const snapVista = Object.assign({}, snap, { night: nocheVista, hour: horaVista });
+      const nocheFoto = fondoNocheListo ? nocheVista : 0;
+
       // brújula, isla y vida
       R.brujula.update(dtReal, t, snap, pointer.inside ? pointer.x : -999, pointer.inside ? pointer.y : -999, pointer.inside);
-      if (islaApi) islaApi.tick(dtReal, snap, t);
+      if (islaApi) islaApi.tick(dtReal, snapVista, t);
       const lvl = islaApi ? islaApi.level() : 0;
-      R.vida.update(dt, t, snap, lvl);
+      R.vida.update(dt, t, snapVista, lvl);
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
-      if (R.ambiente) R.ambiente.update(dtReal, snap);
-      // T-20: secretos del claro (piedra, farol, picnic, constelaciones). La
-      // foto nocturna ya trae estrellas y constelaciones: se le pasa su peso
-      // para que el cielo procedural se apague cuando la foto manda.
-      const nocheFoto = fondoNocheListo ? clamp01(snap.night || 0) : 0;
-      if (mundoVivo) mundoVivo.update(dtReal, t, snap, pointer, cfg, nocheFoto);
+      if (R.ambiente) R.ambiente.update(dtReal, snapVista);
+      // T-20: si la foto nocturna cargó, ella trae el cielo estrellado y las
+      // constelaciones; el dibujo procedural queda sólo como respaldo (si no
+      // cargó) y sigue la noche visible.
+      const fotoNochePeso = fondoNocheListo ? 1 : 0;
+      if (mundoVivo) mundoVivo.update(dtReal, t, snapVista, pointer, cfg, fotoNochePeso);
 
       // fotograma lógico 384×216
       const t0 = performance.now();
@@ -631,21 +732,21 @@
         fctx.clearRect(0, 0, W, H);
       } else {
         fctx.drawImage(bgCanvas, 0, 0);
-        R.paletas.drawSky(fctx, virt, snap, t);
+        R.paletas.drawSky(fctx, virt, snapVista, t);
       }
       built.render(fctx, t, cfg.still, {
         bg: null,
         map: virt.map,
         motes: 0.4,
         moteLight: true,
-        fireflies: clamp01(snap.night * 0.5),
+        fireflies: clamp01(snapVista.night * 0.5),
         react: islaApi ? islaApi.react() : 0,
-        beamAmt: clamp01(0.9 - snap.night * 0.76) * (1 - 0.34 * snap.rain) * (1 - 0.24 * snap.fog),
-        dappleAmt: clamp01(1 - snap.night) * (1 - 0.55 * snap.rain) * (1 - 0.4 * snap.fog),
+        beamAmt: clamp01(0.9 - snapVista.night * 0.76) * (1 - 0.34 * snapVista.rain) * (1 - 0.24 * snapVista.fog),
+        dappleAmt: clamp01(1 - snapVista.night) * (1 - 0.55 * snapVista.rain) * (1 - 0.4 * snapVista.fog),
         // T-15: el puntero alimenta las reacciones de fauna (ciervo/ardilla)
         ptr: pointer.inside ? { x: pointer.x, y: pointer.y } : null,
       });
-      R.vida.draw(fctx, t, snap, virt);
+      R.vida.draw(fctx, t, snapVista, virt);
       R.brujula.draw(fctx, snap);
 
       // pantalla
@@ -660,17 +761,29 @@
           sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
         } else {
           sctx.drawImage(fondoImg, 0, 0, screenCv.width, screenCv.height);
-          aplicarGrado(sctx, bgCanvas, snap, screenCv.width, screenCv.height);
+          // la foto nocturna trae su propia luz: el grado diurno (calidez,
+          // lluvia, niebla) queda debajo y la foto de noche entra encima con
+          // su peso; sin foto de noche el tinte nocturno usa la noche visible.
+          aplicarGrado(sctx, bgCanvas, snapVista, screenCv.width, screenCv.height, fondoNocheListo ? 0 : nocheVista);
           if (nocheFoto > 0.001) {
-            sctx.globalAlpha = nocheFoto;
-            sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
-            sctx.globalAlpha = 1;
+            // T-20: la foto nocturna entra con `opacity()` (mezcla exacta a
+            // cualquier peso, también en rasterizado software) o con
+            // `globalAlpha` si el lienzo no soporta filtros.
+            if (nocheFiltro) {
+              sctx.filter = 'opacity(' + nocheFoto.toFixed(4) + ')';
+              sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
+              sctx.filter = 'none';
+            } else {
+              sctx.globalAlpha = nocheFoto;
+              sctx.drawImage(fondoNocheImg, 0, 0, screenCv.width, screenCv.height);
+              sctx.globalAlpha = 1;
+            }
           }
         }
-        if (mundoVivo) mundoVivo.drawBase(sctx, t, snap, pointer, screenCv.width, screenCv.height);
+        if (mundoVivo) mundoVivo.drawBase(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
-        if (mundoVivo) mundoVivo.drawAire(sctx, t, snap, pointer, screenCv.width, screenCv.height);
+        if (mundoVivo) mundoVivo.drawAire(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
       } else if (escalaFina) {
         // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
         // ×2 (768×432 → 1536×864) y remate bilineal 1.25× al lienzo real;
@@ -740,6 +853,8 @@
           bias: s.bias,
           temperature: s.temperature,
           night: s.night,
+          nightVista: nocheVista,
+          hourVista: horaVista,
           rain: s.rain,
           fog: s.fog,
           wind: s.wind,

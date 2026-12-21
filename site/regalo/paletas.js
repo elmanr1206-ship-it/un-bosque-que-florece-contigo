@@ -1071,6 +1071,8 @@
       neutral: P ? P.neutral : same(a.neutral, b.neutral),
       warm: P ? P.warm : same(a.warm, b.warm),
       sky: [0, 1, 2].map((i) => mixHex(a.sky[i], b.sky[i], q)),
+      night: P ? P.night : lerp(a.night || 0, b.night || 0, q),
+      soft: P ? P.soft : lerp(a.soft || 0, b.soft || 0, q),
       params: P,
       map: null,
     };
@@ -1313,6 +1315,7 @@
     drawSky,
     astroPos,
     hourStep,
+    nightAt,
     skyMask: () => skyClip,
     isReady: () => ready,
     skyColorAt,

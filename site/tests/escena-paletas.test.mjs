@@ -126,6 +126,7 @@ describe('escena · paletas refArt (init y máscara de cielo)', () => {
       'drawSky',
       'astroPos',
       'hourStep',
+      'nightAt',
       'skyMask',
       'skyColorAt',
       'mixHex',
@@ -265,10 +266,38 @@ describe('escena · paletas utilidades, mezcla y cielo', () => {
     expect(P.astroPos(19).day).toBe(false);
   });
 
+  it('nightAt dibuja un crepúsculo y amanecer continuos entre día y noche', () => {
+    expect(P.nightAt(14)).toBe(0);
+    expect(P.nightAt(18.5)).toBe(0);
+    expect(P.nightAt(19.5)).toBeCloseTo(0.5, 9);
+    expect(P.nightAt(20.5)).toBe(1);
+    expect(P.nightAt(3)).toBe(1);
+    expect(P.nightAt(4.5)).toBe(1);
+    expect(P.nightAt(5.5)).toBeCloseTo(0.5, 9);
+    expect(P.nightAt(6.5)).toBe(0);
+    // continua y monótona en todo el atardecer y el amanecer
+    let prevDusk = 0;
+    let prevDawn = 1;
+    for (let i = 0; i <= 40; i++) {
+      const h = 18.5 + (2 * i) / 40;
+      const n = P.nightAt(h);
+      expect(n).toBeGreaterThanOrEqual(prevDusk - 1e-12);
+      expect(n).toBeLessThanOrEqual(1);
+      prevDusk = n;
+      const m = P.nightAt(4.5 + (2 * i) / 40);
+      expect(m).toBeLessThanOrEqual(prevDawn + 1e-12);
+      expect(m).toBeGreaterThanOrEqual(0);
+      prevDawn = m;
+    }
+  });
+
   it('blendStates interpola hora y paleta sin mutar los estados originales', () => {
     const blend = P.blendStates(day, night, 0.5);
     expect(blend.key).toBe('14.00|brisa|despejado>0.00|brisa|despejado');
     expect(blend.hour).toBeCloseTo(7, 9);
+    // el estado fundido también lleva su peso nocturno y de bruma
+    expect(blend.night).toBeCloseTo(0.5, 9);
+    expect(blend.soft).toBeCloseTo(day.params.soft * 0.5 + night.params.soft * 0.5, 9);
     expect(blend.canvas).toBeNull();
     expect(typeof blend.map).toBe('function');
     expect(blend.map('#aabbcc')).toMatch(HEX);

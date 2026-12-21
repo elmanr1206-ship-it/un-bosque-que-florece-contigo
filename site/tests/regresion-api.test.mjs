@@ -9,8 +9,8 @@ const REGALO_SRC = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8
 const W = 384;
 const H = 216;
 
-function makeCtx(log) {
-  return {
+function makeCtx(log, conFiltro = false) {
+  const ctx = {
     imageSmoothingEnabled: true,
     globalAlpha: 1,
     globalCompositeOperation: 'source-over',
@@ -20,6 +20,7 @@ function makeCtx(log) {
     drawImage(src, dx, dy, dw, dh) {
       if (log) {
         log.drawImage.push({
+          srcId: (src && src.id) || null,
           srcW: src && src.width,
           srcH: src && src.height,
           dx,
@@ -28,11 +29,28 @@ function makeCtx(log) {
           dh,
           smoothing: !!this.imageSmoothingEnabled,
           quality: this.imageSmoothingQuality || null,
+          alpha: this.globalAlpha,
+          filter: typeof this.filter === 'string' && this.filter !== 'none' ? this.filter : null,
         });
       }
     },
-    save() {},
-    restore() {},
+    save() {
+      if (!this._stack) this._stack = [];
+      this._stack.push({
+        alpha: this.globalAlpha,
+        comp: this.globalCompositeOperation,
+        fill: this.fillStyle,
+        filter: this.filter,
+      });
+    },
+    restore() {
+      const s = this._stack && this._stack.pop();
+      if (!s) return;
+      this.globalAlpha = s.alpha;
+      this.globalCompositeOperation = s.comp;
+      this.fillStyle = s.fill;
+      if (conFiltro) this.filter = s.filter;
+    },
     getImageData(x, y, w, h) {
       return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
     },
@@ -40,9 +58,11 @@ function makeCtx(log) {
       if (log) log.putImageData.push([img.width, img.height]);
     },
   };
+  if (conFiltro) ctx.filter = 'none';
+  return ctx;
 }
 
-function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
+function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810, conFondos = false, filtro = false } = {}) {
   const clock = { now: 0 };
   const calls = {
     mundoInit: null,
@@ -77,9 +97,13 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     style: {},
     getContext(type, opts) {
       calls.canvasContexts.push({ cv: screenCv, type, opts: opts || null });
-      return makeCtx(calls);
+      return makeCtx(calls, filtro);
     },
   };
+  const fondoImg = conFondos ? { id: 'fondo', complete: true, naturalWidth: 2688, naturalHeight: 1512, addEventListener() {} } : null;
+  const fondoNocheImg = conFondos
+    ? { id: 'fondo-noche', complete: true, naturalWidth: 2688, naturalHeight: 1512, addEventListener() {} }
+    : null;
   const motaCv = { width: 17, height: 17, style: {}, getContext: () => makeCtx(calls) };
   const velo = { style: {}, classList: { add() {} }, addEventListener() {} };
   const islaRoot = { style: {} };
@@ -96,6 +120,8 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
       if (id === 'mota') return motaCv;
       if (id === 'velo') return velo;
       if (id === 'isla') return islaRoot;
+      if (id === 'fondo') return fondoImg;
+      if (id === 'fondo-noche') return fondoNocheImg;
       return null;
     },
     createElement(tag) {
@@ -118,6 +144,13 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
   };
 
   let snapSpeed = 1;
+  const nightAtMock = (h) => {
+    const sm = (v) => v * v * (3 - 2 * v);
+    if (h >= 20.5 || h < 4.5) return 1;
+    if (h >= 18.5) return sm(Math.min(1, Math.max(0, (h - 18.5) / 2)));
+    if (h >= 4.5) return 1 - sm(Math.min(1, Math.max(0, (h - 4.5) / 2)));
+    return 0;
+  };
   const snap = {
     hour: 14,
     dayPart: 'tarde',
@@ -145,6 +178,10 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     init(opts) {
       calls.mundoInit = opts;
       snapSpeed = opts.still ? 0 : 1;
+      if (opts.hour != null) {
+        snap.hour = ((opts.hour % 24) + 24) % 24;
+        snap.night = nightAtMock(snap.hour);
+      }
     },
     snapshot() {
       return snap;
@@ -179,6 +216,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     blendStates(a) {
       return a;
     },
+    nightAt: nightAtMock,
     drawSky() {},
   };
 
@@ -310,7 +348,7 @@ function bootRegalo(query = '', { reduce = false, vw = 1440, vh = 810 } = {}) {
     for (const [, cb] of pending) cb(now);
   }
 
-  return { sandbox, R: sandbox.REGALO, calls, clock, step, rafQueue, cancelled, velo, screenCv, islaStatus };
+  return { sandbox, R: sandbox.REGALO, calls, clock, step, rafQueue, cancelled, velo, screenCv, islaStatus, snap };
 }
 
 const Q_STILL = '?still=1&fade=0&hora=14&epoca=brisa&clima=despejado';
@@ -421,6 +459,189 @@ describe('regalo.js · API y bucle (regresión)', () => {
     const dtUpdates = calls.mundoUpdate.filter((d) => d > 0);
     expect(dtUpdates.length).toBe(4);
     expect(dtUpdates.every((d) => d <= 0.1)).toBe(true);
+  });
+
+  it('T-20: un salto de hora hace un crepúsculo suave de ida y vuelta (sin saltar en un fotograma)', () => {
+    const { R, snap, step } = bootRegalo('?fade=0&hora=14&epoca=brisa&clima=despejado');
+    let now = 1000;
+    const avanzar = (ms) => {
+      now += ms;
+      step(now);
+    };
+    avanzar(50);
+    avanzar(50);
+    expect(R.app.state.nightVista).toBe(0);
+
+    // la brújula salta de tarde a noche: la noche visible arranca desde 0
+    snap.hour = 22;
+    snap.night = 1;
+    avanzar(50);
+    const inicio = R.app.state.nightVista;
+    const horaInicio = R.app.state.hourVista;
+    expect(inicio).toBeGreaterThanOrEqual(0);
+    expect(inicio).toBeLessThan(0.05);
+    // la hora visible tampoco salta: acompaña el fundido
+    expect(horaInicio).toBeLessThan(15);
+
+    // monótona, con pasos acotados y a medio camino a los 3 s (no es un
+    // fundido de un fotograma ni tiene mesetas)
+    const muestras = [inicio];
+    for (let i = 0; i < 60; i++) {
+      avanzar(50);
+      muestras.push(R.app.state.nightVista);
+    }
+    expect(muestras[59]).toBeGreaterThan(0.25);
+    expect(muestras[59]).toBeLessThan(0.85);
+    for (let i = 1; i < muestras.length; i++) {
+      const paso = muestras[i] - muestras[i - 1];
+      expect(paso).toBeGreaterThanOrEqual(-1e-9);
+      expect(paso).toBeLessThan(0.02); // la curva nunca avanza a tirones
+    }
+
+    // a los 6 s exactos el fundido ya llegó a noche plena y hora destino,
+    // sin cola posterior ni salto de asentamiento
+    for (let i = 0; i < 59; i++) avanzar(50);
+    expect(R.app.state.nightVista).toBe(1);
+    expect(R.app.state.hourVista).toBeCloseTo(22, 6);
+    avanzar(500);
+    expect(R.app.state.nightVista).toBe(1);
+
+    // regreso a tarde: también suave, sin caer a 0 en un fotograma
+    snap.hour = 14;
+    snap.night = 0;
+    avanzar(50);
+    expect(R.app.state.nightVista).toBeGreaterThan(0.9);
+    for (let i = 0; i < 60; i++) avanzar(50);
+    expect(R.app.state.nightVista).toBeGreaterThan(0.1);
+    expect(R.app.state.nightVista).toBeLessThan(0.9);
+    for (let i = 0; i < 60; i++) avanzar(50);
+    expect(R.app.state.nightVista).toBe(0);
+    expect(R.app.state.hourVista).toBeCloseTo(14, 6);
+  });
+
+  it('T-20: la foto nocturna se funde con opacity() y cae a globalAlpha si el lienzo no tiene filtros', () => {
+    // con filtros de canvas (Chrome/Firefox/Safari 18+): la noche entra con opacity()
+    const { R, calls, step } = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    step(1000);
+    step(1050);
+    expect(R.app.state.nightVista).toBeCloseTo(0.5, 3);
+    const noche = calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
+    expect(noche.length).toBeGreaterThan(0);
+    const fundido = noche.filter((d) => d.filter === 'opacity(0.5000)');
+    expect(fundido.length).toBeGreaterThan(0);
+    expect(fundido[fundido.length - 1].alpha).toBe(1);
+    expect(calls.drawImage.filter((d) => d.srcId === 'fondo' && d.alpha === 1).length).toBeGreaterThan(0);
+
+    // de noche plena la foto se dibuja directa, sin filtro ni alfa
+    const plena = bootRegalo('?still=1&fade=0&hora=22.5&epoca=brisa&clima=despejado', {
+      conFondos: true,
+      filtro: true,
+    });
+    plena.step(1000);
+    plena.step(1050);
+    const directa = plena.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
+    expect(directa.length).toBeGreaterThan(0);
+    expect(directa.every((d) => d.filter === null && d.alpha === 1)).toBe(true);
+
+    // sin filtros de canvas (Safari < 18): respaldo con globalAlpha
+    const respaldo = bootRegalo('?still=1&fade=0&hora=19.5&epoca=brisa&clima=despejado', { conFondos: true });
+    respaldo.step(1000);
+    respaldo.step(1050);
+    const nocheR = respaldo.calls.drawImage.filter((d) => d.srcId === 'fondo-noche');
+    expect(nocheR.length).toBeGreaterThan(0);
+    expect(nocheR.some((d) => Math.abs(d.alpha - 0.5) < 0.002 && d.filter === null)).toBe(true);
+  });
+
+  it('T-20: el crepúsculo natural sigue la curva continua del reloj (sin escalón de media hora)', () => {
+    const { R, snap, step } = bootRegalo('?fade=0&hora=19.5&epoca=brisa&clima=despejado');
+    let now = 1000;
+    const avanzar = (ms) => {
+      now += ms;
+      step(now);
+    };
+    avanzar(50);
+    expect(R.app.state.nightVista).toBeCloseTo(0.5, 1);
+    // el reloj avanza despacio (0.1 h): la noche visible acompaña sin saltar
+    snap.hour = 19.6;
+    snap.night = 0.57475; // nightAt(19.6): smoothstep de (19.6-18.5)/2
+    expect(snap.night).toBeGreaterThan(0.55);
+    avanzar(50);
+    expect(R.app.state.nightVista).toBeGreaterThan(0.5);
+    expect(R.app.state.nightVista).toBeLessThan(0.6);
+  });
+
+  it('T-20: un salto que cruza medianoche rodea por el camino corto y la noche se desvanece sin golpe', () => {
+    const { R, snap, step } = bootRegalo('?fade=0&hora=22&epoca=brisa&clima=despejado');
+    let now = 1000;
+    const avanzar = (ms) => {
+      now += ms;
+      step(now);
+    };
+    avanzar(50);
+    avanzar(50);
+    expect(R.app.state.nightVista).toBe(1);
+
+    // 22 → 6.5 cruza la medianoche de forma natural (22 → 0 → 6.5)
+    snap.hour = 6.5;
+    snap.night = 0;
+    avanzar(50);
+    expect(R.app.state.nightVista).toBeGreaterThan(0.95);
+    expect(R.app.state.hourVista).toBeGreaterThan(21.5);
+
+    const horas = [R.app.state.hourVista];
+    const noches = [R.app.state.nightVista];
+    for (let i = 0; i < 60; i++) {
+      avanzar(50);
+      horas.push(R.app.state.hourVista);
+      noches.push(R.app.state.nightVista);
+    }
+    // a mitad del fundido (3 s) la hora va por la madrugada, no por el día
+    expect(horas[horas.length - 1]).toBeGreaterThan(1.5);
+    expect(horas[horas.length - 1]).toBeLessThan(3.5);
+    for (let i = 1; i < horas.length; i++) {
+      let d = horas[i] - horas[i - 1];
+      if (d < -12) d += 24;
+      if (d > 12) d -= 24;
+      expect(d).toBeGreaterThanOrEqual(-1e-6);
+    }
+    for (let i = 1; i < noches.length; i++) expect(noches[i]).toBeLessThanOrEqual(noches[i - 1] + 1e-9);
+
+    for (let i = 0; i < 90; i++) avanzar(50);
+    expect(R.app.state.hourVista).toBeCloseTo(6.5, 6);
+    expect(R.app.state.nightVista).toBe(0);
+  });
+
+  it('T-20: cambiar de hora a mitad del fundido retoma desde lo visible sin saltos', () => {
+    const { R, snap, step } = bootRegalo('?fade=0&hora=14&epoca=brisa&clima=despejado');
+    let now = 1000;
+    const avanzar = (ms) => {
+      now += ms;
+      step(now);
+    };
+    avanzar(50);
+    avanzar(50);
+    snap.hour = 22;
+    snap.night = 1;
+    for (let i = 0; i < 60; i++) avanzar(50);
+    const nvMedio = R.app.state.nightVista;
+    const hvMedia = R.app.state.hourVista;
+    expect(nvMedio).toBeGreaterThan(0.25);
+    expect(nvMedio).toBeLessThan(0.85);
+
+    // el usuario pulsa de nuevo "tarde" a mitad del crepúsculo
+    snap.hour = 14;
+    snap.night = 0;
+    avanzar(50);
+    expect(R.app.state.nightVista).toBeGreaterThan(nvMedio - 0.12);
+    expect(R.app.state.nightVista).toBeLessThanOrEqual(nvMedio + 0.02);
+    expect(Math.abs(R.app.state.hourVista - hvMedia)).toBeLessThan(0.5);
+
+    for (let i = 0; i < 140; i++) avanzar(50);
+    expect(R.app.state.nightVista).toBe(0);
+    expect(R.app.state.hourVista).toBeCloseTo(14, 6);
   });
 
   it('prefers-reduced-motion activa cfg.reduced y lo propaga a mundo e isla', () => {
