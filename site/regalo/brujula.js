@@ -2,7 +2,8 @@
    Constelación mínima de iconos arriba a la derecha, sin palabras. Tres
    columnas: hora (4), época (4) y clima (5). Aparece al acercar el cursor a la
    esquina, se desvanece sola al alejarlo o tras unos segundos de inactividad.
-   Un clic elige ese estado; el ciclo natural sigue desde ahí. */
+   Un clic elige ese estado y permite elegir otros seguidos sin salir de la
+   esquina; el ciclo natural sigue desde ahí. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -208,7 +209,6 @@
   let onPick = null;
   let alpha = 0;
   let want = false;
-  let suppress = false;
   let idle = 0;
   let lastX = -999;
   let lastY = -999;
@@ -234,7 +234,6 @@
     onPick = typeof o.onPick === 'function' ? o.onPick : null;
     alpha = 0;
     want = false;
-    suppress = false;
     idle = 0;
     lastX = -999;
     lastY = -999;
@@ -279,11 +278,10 @@
     else idle = 0;
 
     const hot = inside && x >= HOT_X && y <= HOT_Y;
-    if (inside && moved && !hot) suppress = false;
-    if (tapOpen && (suppress || idle >= IDLE_HIDE)) tapOpen = false;
+    if (tapOpen && idle >= IDLE_HIDE) tapOpen = false;
 
     inRect = inside && panelAt(x, y);
-    want = !suppress && idle < IDLE_HIDE && (hot || tapOpen);
+    want = idle < IDLE_HIDE && (hot || tapOpen);
     if (want) alpha = clamp01(alpha + dt / 0.22);
     else alpha = clamp01(alpha - dt / 0.34);
 
@@ -299,18 +297,17 @@
   /* Devuelve el elemento pulsado o null; consume si el clic cae en el panel.
      `pointerType` separa ratón (que ya tiene hover) de toque/lápiz: en táctil
      el primer toque en la zona caliente solo abre la brújula y la mantiene
-     visible; el segundo toque en la zona caliente la cierra. Nunca cae al
-     bosque por error. */
+     visible; otro toque en la zona caliente la cierra. Nunca cae al bosque por
+     error. Tras elegir, el panel sigue disponible (varias elecciones seguidas)
+     hasta alejarse, tocar fuera o agotar la inactividad. */
   function pointerDown(x, y, pointerType) {
     const touchLike = pointerType === 'touch' || pointerType === 'pen';
     if (touchLike && !panelAt(x, y)) {
       if (x >= HOT_X && y <= HOT_Y) {
         if (tapOpen) {
           tapOpen = false;
-          suppress = false;
           return { consumed: true, item: null };
         }
-        suppress = false;
         tapOpen = true;
         want = true;
         alpha = Math.max(alpha, 0.35);
@@ -327,8 +324,7 @@
     if (!panelAt(x, y)) return { consumed: false, item: null };
     const idx = itemAt(x, y);
     if (idx >= 0) {
-      tapOpen = false;
-      suppress = true;
+      if (touchLike) tapOpen = true;
       idle = 0;
       hoverIdx = -1;
       return { consumed: true, item: ITEMS[idx] };
@@ -417,7 +413,6 @@
     return {
       alpha,
       want,
-      suppress,
       idle,
       hover: hoverIdx >= 0 ? ITEMS[hoverIdx].key : null,
       rect: { x: PX, y: PY, w: PW, h: PH },
