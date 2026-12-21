@@ -378,6 +378,9 @@
       }
       if (inside) R.vida.pointerMove(pointer.x, pointer.y);
       else R.vida.pointerLeave();
+      // La portada pausa el bucle hasta entrar. Mantiene visible la mota
+      // personalizada al mover el puntero mientras ese bucle está detenido.
+      if (!running) drawMota();
     }
 
     function leavePointer() {

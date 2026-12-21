@@ -97,14 +97,14 @@ canvas {
   position: absolute;
   left: var(--luz-x);
   top: var(--luz-y);
-  width: clamp(74px, 10vmin, 150px);
+  width: clamp(118px, 16vmin, 220px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  cursor: pointer;
+  cursor: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -199,7 +199,7 @@ canvas {
   color: #c9d9f4;
   font: 12px/1.2 'Departure Mono', ui-monospace, monospace;
   letter-spacing: 0.08em;
-  cursor: pointer;
+  cursor: none;
   box-shadow: 0 0 20px rgba(72, 112, 190, 0.12);
 }
 
@@ -357,7 +357,7 @@ canvas {
   display: block;
   width: 17px;
   height: 17px;
-  z-index: 60;
+  z-index: 110;
   pointer-events: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;

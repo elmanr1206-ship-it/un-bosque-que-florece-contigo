@@ -72,9 +72,18 @@
     }
 
     function tecla(ev) {
-      if (!ev || ev.key !== 'Escape') return;
-      if (typeof ev.preventDefault === 'function') ev.preventDefault();
-      cerrarCielo();
+      if (!ev) return;
+      if (ev.key === 'Escape') {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        cerrarCielo();
+        return;
+      }
+      // El visor solo contiene el botón Cerrar: Tab queda dentro del diálogo
+      // y no desplaza el foco a controles del bosque que está debajo.
+      if (ev.key === 'Tab' && cieloAbierto && cerrar) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        cerrar.focus();
+      }
     }
 
     function abrirCielo() {

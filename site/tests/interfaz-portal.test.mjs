@@ -8,6 +8,7 @@ const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = fs.readFileSync(path.join(SITE, 'regalo', 'portal.js'), 'utf8');
 const HTML = fs.readFileSync(path.join(SITE, 'regalo', 'index.html'), 'utf8');
 const CSS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.css'), 'utf8');
+const REGALO_JS = fs.readFileSync(path.join(SITE, 'regalo', 'regalo.js'), 'utf8');
 
 function node() {
   const listeners = new Map();
@@ -95,6 +96,10 @@ describe('portal.js · portada del farol y cielo nocturno (T-21)', () => {
     expect(p.cielo.hidden).toBe(false);
     expect(p.cerrar.ownerDocument.activeElement).toBe(p.cerrar);
     expect(p.docListeners.has('keydown')).toBe(true);
+    let tabPrevented = false;
+    p.docListeners.get('keydown')({ key: 'Tab', preventDefault() { tabPrevented = true; } });
+    expect(tabPrevented).toBe(true);
+    expect(p.doc.activeElement).toBe(p.cerrar);
     p.docListeners.get('keydown')({ key: 'Escape', preventDefault() {} });
     expect(p.cielo.classList.contains('cielo-apartado--abierto')).toBe(false);
     expect(p.cielo.hidden).toBe(false);
@@ -121,6 +126,11 @@ describe('portal.js · portada del farol y cielo nocturno (T-21)', () => {
     expect(HTML).toContain('aria-label="Entrar al bosque"');
     expect(CSS).toContain('@media (prefers-reduced-motion: reduce)');
     expect(CSS).toContain('.inicio--noche .inicio__destello');
+    expect(CSS).toMatch(/\.inicio__abrir\s*\{[^}]*width:\s*clamp\(118px/);
+    expect(CSS).toMatch(/\.inicio__abrir\s*\{[^}]*cursor:\s*none;/);
+    expect(CSS).toMatch(/\.cielo-apartado__cerrar\s*\{[^}]*cursor:\s*none;/);
+    expect(CSS).toMatch(/\.mota\s*\{[^}]*z-index:\s*110;/);
+    expect(REGALO_JS).toMatch(/if \(!running\) drawMota\(\);/);
     expect(/https?:\/\//.test(SRC + HTML + CSS)).toBe(false);
   });
 });
