@@ -156,6 +156,19 @@
     let palKey = '';
     let pal = PAL_DAY;
 
+    const radioMod = R.radio && Array.isArray(R.radio.CHANNELS) ? R.radio : null;
+    const playlist = radioMod
+      ? TRACKS.concat(radioMod.CHANNELS.map((ch) => ({
+          id: ch.id,
+          title: ch.title,
+          artist: ch.artist,
+          label: ch.label,
+          src: '',
+          synth: true,
+          available: true,
+        })))
+      : TRACKS;
+
     let trackIdx = 0;
     let playing = false;
     let fade = 0;
@@ -163,8 +176,8 @@
     let fadeDur = FADE_IN;
     let pauseAfterFade = false;
     let broken = false;
-    let track = TRACKS[trackIdx];
-    const availCount = TRACKS.filter((t) => t.available).length;
+    let track = playlist[trackIdx];
+    const availCount = playlist.filter((t) => t.available).length;
 
     let volume = DEFAULT_VOLUME;
     let savedTime = 0;
@@ -315,8 +328,9 @@
     rngVol.value = String(volume);
 
     const btnSpotify = spMod ? mkBtn('spotify', 'Conectar cuenta de Spotify') : null;
-    const btnPrev = spMod ? mkBtn('prev', 'Canción anterior en Spotify') : null;
-    const btnNext = spMod ? mkBtn('next', 'Siguiente canción en Spotify') : null;
+    const hasSkip = !!(spMod || radioMod);
+    const btnPrev = hasSkip ? mkBtn('prev', 'Canal o canción anterior') : null;
+    const btnNext = hasSkip ? mkBtn('next', 'Siguiente canal o canción') : null;
 
     const btnMode = tmMod ? mkBtn('mode', 'Cambiar a cronómetro de estudio') : null;
     const btnAmb = tmMod ? mkBtn('amb', 'Silenciar o activar sonido del bosque') : null;
@@ -473,6 +487,7 @@
 
     function doPlay() {
       if (spConnected()) {
+        if (radioMod) radioMod.stop();
         playing = true;
         fade = 1;
         fadeTarget = 1;
@@ -481,6 +496,23 @@
         bump();
         return;
       }
+      if (track.synth && radioMod) {
+        if (audio && !audio.paused) {
+          try { audio.pause(); } catch (e) { /* nada */ }
+        }
+        broken = false;
+        playing = true;
+        fade = 1;
+        fadeTarget = 1;
+        pauseAfterFade = false;
+        duration = 0;
+        curTime = 0;
+        radioMod.play(track.id, volume);
+        updatePlayLabel();
+        bump();
+        return;
+      }
+      if (radioMod) radioMod.stop();
       ensureAudio();
       if (!audio || broken) return;
       playing = true;
@@ -522,6 +554,16 @@
         fade = 0;
         fadeTarget = 0;
         spMod.pause();
+        updatePlayLabel();
+        bump();
+        return;
+      }
+      if (track.synth && radioMod) {
+        playing = false;
+        fade = 0;
+        fadeTarget = 0;
+        pauseAfterFade = false;
+        radioMod.stop();
         updatePlayLabel();
         bump();
         return;
@@ -588,11 +630,31 @@
         });
       });
     }
+    function switchChannel(dir) {
+      if (playlist.length <= 1) return;
+      const wasPlaying = playing;
+      if (radioMod) radioMod.stop();
+      if (audio && !audio.paused) {
+        try { audio.pause(); } catch (e) { /* nada */ }
+      }
+      trackIdx = (trackIdx + dir + playlist.length) % playlist.length;
+      track = playlist[trackIdx];
+      broken = false;
+      curTime = 0;
+      duration = track.synth ? 0 : (audio && isFinite(audio.duration) ? audio.duration : 0);
+      playing = false;
+      fade = 0;
+      fadeTarget = 0;
+      updatePlayLabel();
+      srStatus.textContent = 'Canal: ' + track.label;
+      if (wasPlaying) doPlay();
+    }
     if (btnPrev) {
       btnPrev.addEventListener('click', (e) => {
         e.preventDefault();
         bump();
         if (spConnected()) spMod.previous();
+        else switchChannel(-1);
       });
     }
     if (btnNext) {
@@ -600,6 +662,7 @@
         e.preventDefault();
         bump();
         if (spConnected()) spMod.next();
+        else switchChannel(1);
       });
     }
     function updateTimerLabels() {
@@ -709,6 +772,7 @@
     rngVol.addEventListener('input', () => {
       volume = clamp01(Number(rngVol.value));
       if (spConnected()) spMod.setVolume(volume);
+      else if (track.synth && radioMod) radioMod.setVolume(volume);
       else if (audio) audio.volume = clamp01(volume * (fade * fade * (3 - 2 * fade)));
       savePrefs(true);
       bump();
@@ -749,11 +813,15 @@
       const active = document.activeElement;
       return !!(active && hit.contains(active));
     }
+    function showSkipControls() {
+      return spConnected() || (!!radioMod && playlist.length > 1);
+    }
+
     function applyMode() {
       const ready = controlsReady();
       const timerView = ready && tmMod && mode === 'timer';
       const musicView = ready && !timerView;
-      const spOn = musicView && spConnected();
+      const skipOn = musicView && showSkipControls();
       lastReady = ready;
       hit.classList.toggle('is-open', expanded);
       btnPlay.hidden = timerView;
@@ -771,14 +839,14 @@
         btnSpotify.style.pointerEvents = ready ? 'auto' : 'none';
       }
       if (btnPrev) {
-        btnPrev.hidden = !spOn;
-        btnPrev.tabIndex = spOn ? 0 : -1;
-        btnPrev.style.pointerEvents = spOn ? 'auto' : 'none';
+        btnPrev.hidden = !skipOn;
+        btnPrev.tabIndex = skipOn ? 0 : -1;
+        btnPrev.style.pointerEvents = skipOn ? 'auto' : 'none';
       }
       if (btnNext) {
-        btnNext.hidden = !spOn;
-        btnNext.tabIndex = spOn ? 0 : -1;
-        btnNext.style.pointerEvents = spOn ? 'auto' : 'none';
+        btnNext.hidden = !skipOn;
+        btnNext.tabIndex = skipOn ? 0 : -1;
+        btnNext.style.pointerEvents = skipOn ? 'auto' : 'none';
       }
       if (btnMode) {
         btnMode.hidden = !ready;
@@ -835,7 +903,7 @@
           h,
         };
       };
-      const spOn = spConnected();
+      const spOn = showSkipControls();
       const playBox = local(mixRect(BOX.rest.play, spOn ? BOX.sp.play : BOX.exp.play, false));
       const seekBox = local(spOn ? BOX.sp.seek : BOX.exp.seek);
       const volBox = local(BOX.exp.vol);
@@ -1829,12 +1897,13 @@
           drawSpotifyBadge(c, LAY.spotify.cx, LAY.spotify.cy, spOn, expHot('spotify'));
         }
 
-        // fila inferior: play con anillo de estado (y anterior/siguiente si Spotify está activo), surco y volumen
-        const pcx = spOn ? LAY.spPlay.cx : LAY.play.cx;
-        const pcy = spOn ? LAY.spPlay.cy : LAY.play.cy;
+        // fila inferior: play con anillo de estado (y anterior/siguiente si Spotify o radio está activo), surco y volumen
+        const skipOn = showSkipControls();
+        const pcx = skipOn ? LAY.spPlay.cx : LAY.play.cx;
+        const pcy = skipOn ? LAY.spPlay.cy : LAY.play.cy;
         const sy = LAY.seek.y;
         const playHot = expHot('play');
-        if (spOn) {
+        if (skipOn) {
           drawSkip(c, LAY.spPrev.cx, LAY.spPrev.cy, -1, expHot('prev') ? pal.cream : pal.dim);
           drawSkip(c, LAY.spNext.cx, LAY.spNext.cy, 1, expHot('next') ? pal.cream : pal.dim);
         }
@@ -1843,8 +1912,8 @@
         drawPlayPause(c, pcx, pcy, playing, spOn ? (playing ? pal.accent : pal.cream) : playCol);
 
         // surco de progreso: pista redondeada, relleno, muescas y tirador píldora
-        const sx0 = spOn ? LAY.spSeek.x0 : LAY.seek.x0;
-        const sx1 = spOn ? LAY.spSeek.x1 : LAY.seek.x1;
+        const sx0 = skipOn ? LAY.spSeek.x0 : LAY.seek.x0;
+        const sx1 = skipOn ? LAY.spSeek.x1 : LAY.seek.x1;
         const sw = sx1 - sx0 + 1;
         const progX = Math.round(sx0 + (sx1 - sx0) * prog);
         const seekHot = expHot('seek');
@@ -1925,11 +1994,11 @@
         let fw = 0;
         let fh = 0;
         if (expanded) {
-          const spOn = spConnected();
+          const skipOn = showSkipControls();
           const f =
-            spOn && focusCtl === 'play'
+            skipOn && focusCtl === 'play'
               ? { x: 20, y: 27, w: 19, h: 17 }
-              : spOn && focusCtl === 'seek'
+              : skipOn && focusCtl === 'seek'
                 ? { x: 51, y: 28, w: 88, h: 15 }
                 : FOCUS[focusCtl];
           if (f) {
@@ -2142,6 +2211,7 @@
         }
       },
       destroy() {
+        if (radioMod) radioMod.stop();
         if (spUnsub) {
           spUnsub();
           spUnsub = null;

@@ -339,10 +339,9 @@
       }
       sctx.imageSmoothingEnabled = false;
       escalaFina = escalaFinaActiva(fit, portrait);
-      // El remate escalado de la escala fina se suaviza en CSS si el backing
-      // no coincide con el tamaño CSS (p. ej. dpr alto); en ventana/retrato
-      // se mantiene el pixelado nítido de la hoja de estilos.
-      screenCv.style.imageRendering = escalaFina ? 'auto' : '';
+      // Cuando la foto HD está detrás, el canvas superior solo lleva arte
+      // pixel-art vivo (flores, setas, fauna, gatito): siempre nítido sin blur.
+      screenCv.style.imageRendering = !fondoListo && escalaFina ? 'auto' : 'pixelated';
 
       // La isla responde al viewport visible, no al centro del lienzo recortado.
       // Su límite de ancho deja 12 px de aire por lado incluso en un teléfono.
@@ -389,8 +388,13 @@
         motaCv.style.transform =
           'translate(' + (sx - 8.5 * motaScale) + 'px,' + (sy - 8.5 * motaScale) + 'px)';
       }
-      if (inside) R.vida.pointerMove(pointer.x, pointer.y);
-      else R.vida.pointerLeave();
+      if (inside) {
+        R.vida.pointerMove(pointer.x, pointer.y);
+        if (R.gato && typeof R.gato.pointerMove === 'function') R.gato.pointerMove(pointer.x, pointer.y);
+      } else {
+        R.vida.pointerLeave();
+        if (R.gato && typeof R.gato.pointerMove === 'function') R.gato.pointerMove(-999, -999);
+      }
     }
 
     function leavePointer() {
@@ -481,7 +485,14 @@
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
       if (e.target && e.target.closest && e.target.closest('.mundo-nota')) return;
       if (e.target && e.target.closest && e.target.closest('#cielo-apartado')) return;
+      if (e.target && e.target.closest && e.target.closest('.bosque-chat')) return;
+      if (e.target && e.target.closest && e.target.closest('.bosque-enviar')) return;
       if (!pointer.inside) return;
+      // Gatito pixel-art interactivo: acariciarlo lo hace ronronear con corazones
+      if (R.gato && typeof R.gato.pointerDown === 'function' && R.gato.pointerDown(pointer.x, pointer.y)) {
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
       // T-21: el cielo y las constelaciones abren su apartado solo de noche.
       if (portalApi && nocheVista > 0.22 && pointer.x > 245 && pointer.x < 313 && pointer.y >= 1 && pointer.y < 104) {
         portalApi.openCielo();
@@ -868,6 +879,7 @@
       const lvl = islaApi ? islaApi.level() : 0;
       const reactVal = islaApi && typeof islaApi.react === 'function' ? islaApi.react() : 0;
       R.vida.update(dt, t, snapVista, lvl);
+      if (R.gato && typeof R.gato.update === 'function') R.gato.update(dt, t, snapVista);
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
       if (R.ambiente) R.ambiente.update(dtReal, snapVista);
       // T-20: si la foto nocturna cargó, ella trae el cielo estrellado y las
@@ -924,6 +936,9 @@
         if (mundoVivo) mundoVivo.drawBase(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+        if (R.gato && typeof R.gato.draw === 'function') {
+          R.gato.draw(sctx, t, snapVista, screenCv.width / W, screenCv.height / H);
+        }
         if (mundoVivo) mundoVivo.drawAire(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
       } else if (escalaFina && !modoLigero) {
         // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
@@ -938,9 +953,16 @@
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
         sctx.drawImage(finaUpCv, 0, 0, screenCv.width, screenCv.height);
+        if (R.gato && typeof R.gato.draw === 'function') {
+          sctx.imageSmoothingEnabled = false;
+          R.gato.draw(sctx, t, snapVista, screenCv.width / W, screenCv.height / H);
+        }
       } else {
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
+        if (R.gato && typeof R.gato.draw === 'function') {
+          R.gato.draw(sctx, t, snapVista, screenCv.width / W, screenCv.height / H);
+        }
       }
       perf.lastDrawMs = performance.now() - t0;
       perf.frames++;
@@ -962,6 +984,13 @@
     }
 
     /* ---------- arranque ---------- */
+    if (R.mensajes && typeof R.mensajes.init === 'function') {
+      try {
+        R.mensajes.init({ root: document.getElementById('regalo'), still: cfg.still });
+      } catch (e) {
+        /* opcional */
+      }
+    }
     layout();
     if (!cfg.fade && velo) velo.style.display = 'none';
     startLoop();
