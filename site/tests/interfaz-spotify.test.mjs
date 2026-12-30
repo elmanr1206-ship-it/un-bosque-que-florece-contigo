@@ -127,7 +127,7 @@ describe('Spotify · integración OAuth PKCE y Web API', () => {
     const env = makeEnv({ clientId: 'test-client-123' });
     await env.sp.init();
     const res = await env.sp.connect();
-    expect(res).toEqual({ ok: true });
+    expect(res).toEqual({ ok: true, mode: 'redirect' });
     expect(env.assignedUrls.length).toBe(1);
     const u = new URL(env.assignedUrls[0]);
     expect(u.origin).toBe('https://accounts.spotify.com');

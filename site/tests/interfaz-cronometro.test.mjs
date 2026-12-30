@@ -228,11 +228,11 @@ describe('Cronómetro de estudio y alarma (interfaz)', () => {
     expect(api.status().mode).toBe('timer');
 
     byCtl('tmPlus5').fire('click');
-    byCtl('tmPlus10').fire('click');
     byCtl('tmMinus5').fire('click');
     byCtl('tmPlay').fire('click');
     byCtl('tmReset').fire('click');
-    expect(actions).toEqual(['add:5', 'add:10', 'add:-5', 'toggle', 'reset']);
+    expect(actions).toEqual(['add:5', 'add:-5', 'toggle', 'reset']);
+    expect(byCtl('tmPlus10')).toBeUndefined();
 
     // Al sonar la alarma, la isla no se cierra
     tmSt = Object.assign({}, tmSt, { ringing: true, running: false, remaining: 0, formatted: '0:00' });

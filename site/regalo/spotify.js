@@ -21,6 +21,8 @@
       'user-read-playback-state',
       'user-modify-playback-state',
       'user-read-currently-playing',
+      'user-read-recently-played',
+      'user-library-read',
     ],
   };
 
@@ -136,10 +138,12 @@
   let sdkDeviceId = null;
   let initDone = false;
   let retryAfterUntil = 0;
+  let pendingAutoPlay = false;
 
   const state = {
     configured: !!readConfig().clientId,
     connected: !!token,
+    connecting: false,
     playing: false,
     title: '',
     artist: '',
@@ -175,6 +179,7 @@
     return {
       configured: !!readConfig().clientId,
       connected: state.connected,
+      connecting: state.connecting,
       playing: state.playing,
       title: state.title,
       artist: state.artist,
@@ -414,6 +419,10 @@
           sdkDeviceId = device_id || null;
           state.hasDevice = true;
           emit();
+          if (pendingAutoPlay && sdkDeviceId) {
+            pendingAutoPlay = false;
+            play().catch(() => {});
+          }
         });
         sdkPlayer.addListener('not_ready', () => {
           sdkDeviceId = null;
@@ -487,8 +496,71 @@
       code_challenge: challenge,
       state: authState,
     });
-    location.assign(AUTH_URL + '?' + params.toString());
-    return { ok: true };
+    const authUrl = AUTH_URL + '?' + params.toString();
+
+    // Intentar abrir en ventana emergente para NO reiniciar el bosque
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      const w = 460;
+      const h = 660;
+      const left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || 900) - w) / 2));
+      const top = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || 700) - h) / 2));
+      const pop = window.open(
+        authUrl,
+        'regalo-spotify-auth',
+        'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top + ',menubar=no,toolbar=no,status=no'
+      );
+      if (pop) {
+        state.connecting = true;
+        state.error = '';
+        emit();
+        return { ok: true, mode: 'popup' };
+      }
+    }
+
+    location.assign(authUrl);
+    return { ok: true, mode: 'redirect' };
+  }
+
+  async function fetchSeedUris() {
+    // Busca canciones recientes o guardadas del usuario para reproducir
+    // directamente en el navegador sin obligarle a abrir la app de Spotify.
+    const uris = [];
+    const seen = new Set();
+    const pushUri = (u) => {
+      if (u && typeof u === 'string' && !seen.has(u)) {
+        seen.add(u);
+        uris.push(u);
+      }
+    };
+    try {
+      const rec = await apiFetch('/me/player/recently-played?limit=20');
+      if (rec && rec.ok) {
+        const data = await rec.json();
+        const items = data && Array.isArray(data.items) ? data.items : [];
+        for (let i = 0; i < items.length; i++) {
+          const tr = items[i] && items[i].track;
+          if (tr && tr.uri) pushUri(tr.uri);
+        }
+      }
+    } catch (e) {
+      /* continuar con guardadas */
+    }
+    if (uris.length < 5) {
+      try {
+        const fav = await apiFetch('/me/tracks?limit=20');
+        if (fav && fav.ok) {
+          const data = await fav.json();
+          const items = data && Array.isArray(data.items) ? data.items : [];
+          for (let i = 0; i < items.length; i++) {
+            const tr = items[i] && items[i].track;
+            if (tr && tr.uri) pushUri(tr.uri);
+          }
+        }
+      } catch (e) {
+        /* nada */
+      }
+    }
+    return uris;
   }
 
   function disconnect() {
@@ -553,6 +625,18 @@
     return false;
   }
 
+  async function playOnBrowserWithSeeds() {
+    if (!sdkDeviceId) return false;
+    const uris = await fetchSeedUris();
+    if (!uris.length) return false;
+    const res = await apiFetch('/me/player/play?device_id=' + encodeURIComponent(sdkDeviceId), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uris }),
+    });
+    return !!(res && (res.ok || res.status === 204));
+  }
+
   async function play() {
     if (!state.connected) return false;
     if (sdkPlayer && state.deviceId && state.deviceId === sdkDeviceId) {
@@ -576,7 +660,19 @@
       setTimeout(pollNow, 350);
       return true;
     }
-    if (res && res.status === 404) {
+    if (res && (res.status === 404 || res.status === 403)) {
+      // 1) Si ya existe el reproductor del navegador, reproduce su música reciente aquí mismo
+      const seeded = await playOnBrowserWithSeeds();
+      if (seeded) {
+        state.playing = true;
+        state.deviceId = sdkDeviceId;
+        state.error = '';
+        state.updatedAt = performance.now();
+        emit();
+        setTimeout(pollNow, 450);
+        return true;
+      }
+      // 2) Si no, intenta transferir a cualquier dispositivo disponible
       const moved = await transferToBestDevice();
       if (moved) {
         state.playing = true;
@@ -586,7 +682,13 @@
         setTimeout(pollNow, 450);
         return true;
       }
-      state.error = 'Abre Spotify en un dispositivo';
+      if (!sdkDeviceId) {
+        pendingAutoPlay = true;
+        state.error = 'Preparando reproductor...';
+        emit();
+        return false;
+      }
+      state.error = 'Abre Spotify o pon una canción';
       emit();
     }
     return false;
@@ -685,6 +787,27 @@
     return readConfig();
   }
 
+  async function finishPopupAuth(code, returnedState) {
+    state.connecting = false;
+    let saved = null;
+    try {
+      const raw = sessionStorage.getItem(PKCE_KEY);
+      if (raw) saved = JSON.parse(raw);
+      sessionStorage.removeItem(PKCE_KEY);
+    } catch (e) {
+      saved = null;
+    }
+    if (saved && saved.verifier && (!saved.state || saved.state === returnedState)) {
+      const ok = await exchangeCode(code, saved.verifier);
+      if (ok) {
+        pendingAutoPlay = true;
+        startPolling();
+        ensureSdk();
+      }
+    }
+    emit();
+  }
+
   /* ---------- arranque y callback OAuth ---------- */
   async function init() {
     if (initDone) return getState();
@@ -694,6 +817,21 @@
       const code = q.get('code');
       const returnedState = q.get('state');
       const authErr = q.get('error');
+
+      // Si somos el popup de autorización, avisamos a la ventana principal y cerramos sin recargar el bosque
+      if ((code || authErr) && typeof window !== 'undefined' && window.opener && window.opener !== window) {
+        try {
+          window.opener.postMessage(
+            { type: 'regalo-spotify-oauth', code: code || '', state: returnedState || '', error: authErr || '' },
+            location.origin
+          );
+          window.close();
+          return getState();
+        } catch (e) {
+          /* continuar en esta ventana si postMessage falló */
+        }
+      }
+
       if (authErr) {
         state.error = 'Conexión cancelada';
         cleanOAuthParams();
@@ -709,11 +847,28 @@
         }
         cleanOAuthParams();
         if (saved && saved.verifier && (!saved.state || saved.state === returnedState)) {
-          await exchangeCode(code, saved.verifier);
+          const ok = await exchangeCode(code, saved.verifier);
+          if (ok) pendingAutoPlay = true;
         }
       }
     } catch (e) {
       /* entorno sin location.search */
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('message', (ev) => {
+        if (!ev || !ev.data || ev.data.type !== 'regalo-spotify-oauth') return;
+        if (ev.origin && typeof location !== 'undefined' && ev.origin !== location.origin) return;
+        if (ev.data.error) {
+          state.connecting = false;
+          state.error = 'Conexión cancelada';
+          emit();
+          return;
+        }
+        if (ev.data.code) {
+          finishPopupAuth(ev.data.code, ev.data.state);
+        }
+      });
     }
 
     if (state.connected) {

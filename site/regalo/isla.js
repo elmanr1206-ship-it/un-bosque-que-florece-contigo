@@ -12,8 +12,8 @@
   const DEFAULT_VOLUME = 0.55;
   const FADE_IN = 3.0;
   const FADE_OUT = 0.3;
-  const IDLE_COLLAPSE = 3.6;
-  const LEAVE_COLLAPSE = 0.9;
+  const IDLE_COLLAPSE = 4.8;
+  const LEAVE_COLLAPSE = 1.1;
   /* Gracia tras abrirse la cápsula: un clic que venía dirigido a la píldora
      en reposo no debe caer en el surco recién colocado. */
   const TAP_GRACE = 550;
@@ -49,6 +49,7 @@
       play: { x: 11, y: 27, w: 16, h: 16 },
       seek: { x: 34, y: 27, w: 104, h: 16 },
       vol: { x: 140, y: 27, w: 49, h: 16 },
+      amb: { x: 142, y: 8, w: 14, h: 15 },
       mode: { x: 158, y: 8, w: 14, h: 15 },
       spotify: { x: 173, y: 8, w: 16, h: 15 },
     },
@@ -61,10 +62,9 @@
     },
     tm: {
       play: { x: 11, y: 27, w: 16, h: 16 },
-      reset: { x: 30, y: 27, w: 15, h: 16 },
-      minus5: { x: 49, y: 27, w: 22, h: 16 },
-      plus5: { x: 74, y: 27, w: 22, h: 16 },
-      plus10: { x: 99, y: 27, w: 27, h: 16 },
+      reset: { x: 31, y: 27, w: 15, h: 16 },
+      minus5: { x: 50, y: 27, w: 24, h: 16 },
+      plus5: { x: 78, y: 27, w: 24, h: 16 },
     },
   };
 
@@ -76,6 +76,7 @@
     play: { cx: 19, cy: 35, r: 7 },
     seek: { x0: 36, x1: 136, y: 35 },
     vol: { ticksX: 159, ticks: 10, step: 3, tickW: 2, y: 35 },
+    amb: { cx: 149, cy: 15 },
     mode: { cx: 165, cy: 15 },
     spotify: { cx: 181, cy: 15 },
     spPlay: { cx: 29, cy: 35, r: 7 },
@@ -89,15 +90,15 @@
     play: { x: 10, y: 27, w: 19, h: 17 },
     seek: { x: 33, y: 28, w: 106, h: 15 },
     vol: { x: 141, y: 28, w: 48, h: 15 },
+    amb: { x: 142, y: 8, w: 14, h: 15 },
     mode: { x: 158, y: 8, w: 14, h: 15 },
     spotify: { x: 173, y: 8, w: 16, h: 15 },
     prev: { x: 8, y: 28, w: 12, h: 15 },
     next: { x: 38, y: 28, w: 12, h: 15 },
     tmPlay: { x: 10, y: 27, w: 18, h: 17 },
-    tmReset: { x: 30, y: 28, w: 15, h: 15 },
-    tmMinus5: { x: 49, y: 28, w: 22, h: 15 },
-    tmPlus5: { x: 74, y: 28, w: 22, h: 15 },
-    tmPlus10: { x: 99, y: 28, w: 27, h: 15 },
+    tmReset: { x: 31, y: 28, w: 15, h: 15 },
+    tmMinus5: { x: 50, y: 28, w: 24, h: 15 },
+    tmPlus5: { x: 78, y: 28, w: 24, h: 15 },
   };
 
   /* ---------- paletas de la isla (día / atardecer / noche) ---------- */
@@ -318,11 +319,11 @@
     const btnNext = spMod ? mkBtn('next', 'Siguiente canción en Spotify') : null;
 
     const btnMode = tmMod ? mkBtn('mode', 'Cambiar a cronómetro de estudio') : null;
+    const btnAmb = tmMod ? mkBtn('amb', 'Silenciar o activar sonido del bosque') : null;
     const btnTmPlay = tmMod ? mkBtn('tmPlay', 'Iniciar cronómetro de estudio') : null;
     const btnTmReset = tmMod ? mkBtn('tmReset', 'Reiniciar cronómetro') : null;
     const btnTmMinus5 = tmMod ? mkBtn('tmMinus5', 'Restar 5 minutos') : null;
     const btnTmPlus5 = tmMod ? mkBtn('tmPlus5', 'Añadir 5 minutos') : null;
-    const btnTmPlus10 = tmMod ? mkBtn('tmPlus10', 'Añadir 10 minutos') : null;
 
     const srStatus = document.createElement('span');
     srStatus.className = 'isla__sr-only';
@@ -661,11 +662,16 @@
         if (tmMod) tmMod.addMinutes(5);
       });
     }
-    if (btnTmPlus10) {
-      btnTmPlus10.addEventListener('click', (e) => {
+    if (btnAmb) {
+      btnAmb.addEventListener('click', (e) => {
         e.preventDefault();
         bump();
-        if (tmMod) tmMod.addMinutes(10);
+        if (R.ambiente && typeof R.ambiente.setMuted === 'function' && typeof R.ambiente.isMuted === 'function') {
+          const nextMute = !R.ambiente.isMuted();
+          R.ambiente.setMuted(nextMute);
+          btnAmb.setAttribute('aria-label', nextMute ? 'Activar sonido del bosque' : 'Silenciar sonido del bosque');
+          srStatus.textContent = nextMute ? 'Sonido del bosque silenciado.' : 'Sonido del bosque activado.';
+        }
       });
     }
     function doPlayOrPause() {
@@ -779,7 +785,13 @@
         btnMode.tabIndex = ready ? 0 : -1;
         btnMode.style.pointerEvents = ready ? 'auto' : 'none';
       }
-      const tmBtns = [btnTmPlay, btnTmReset, btnTmMinus5, btnTmPlus5, btnTmPlus10];
+      if (btnAmb) {
+        const showAmb = ready && !!(R.ambiente && typeof R.ambiente.isMuted === 'function');
+        btnAmb.hidden = !showAmb;
+        btnAmb.tabIndex = showAmb ? 0 : -1;
+        btnAmb.style.pointerEvents = showAmb ? 'auto' : 'none';
+      }
+      const tmBtns = [btnTmPlay, btnTmReset, btnTmMinus5, btnTmPlus5];
       for (let i = 0; i < tmBtns.length; i++) {
         const b = tmBtns[i];
         if (!b) continue;
@@ -888,11 +900,11 @@
       if (btnPrev && prevBox) place(btnPrev, prevBox);
       if (btnNext && nextBox) place(btnNext, nextBox);
       if (btnMode) place(btnMode, local(BOX.exp.mode));
+      if (btnAmb) place(btnAmb, local(BOX.exp.amb));
       if (btnTmPlay) place(btnTmPlay, local(BOX.tm.play));
       if (btnTmReset) place(btnTmReset, local(BOX.tm.reset));
       if (btnTmMinus5) place(btnTmMinus5, local(BOX.tm.minus5));
       if (btnTmPlus5) place(btnTmPlus5, local(BOX.tm.plus5));
-      if (btnTmPlus10) place(btnTmPlus10, local(BOX.tm.plus10));
       if (!(tmMod && mode === 'timer' && controlsReady())) btnPlay.style.pointerEvents = 'auto';
     }
 
@@ -944,9 +956,16 @@
     hit.addEventListener('pointerdown', () => {
       suppress = false;
       bump();
+      // Si la alarma está sonando, tocar la isla la silencia al instante
+      if (tmMod && tmState && tmState.ringing) {
+        tmMod.stopAlarm();
+      }
       // En táctil el hover es pegajoso y puede suprimir el pointerenter tras
       // un colapso por inactividad: el toque siempre debe poder reabrir.
-      if (!expanded) expand();
+      if (!expanded) {
+        if (tmActive()) mode = 'timer';
+        expand();
+      }
     });
     /* Si el pulsado empieza sobre la cápsula en reposo justo mientras se abre,
        se resuelve aquí antes de que el surco u otro control lo reciba. */
@@ -961,11 +980,11 @@
         e.target === btnPrev ||
         e.target === btnNext ||
         e.target === btnMode ||
+        e.target === btnAmb ||
         e.target === btnTmPlay ||
         e.target === btnTmReset ||
         e.target === btnTmMinus5 ||
-        e.target === btnTmPlus5 ||
-        e.target === btnTmPlus10
+        e.target === btnTmPlus5
       ) return null;
       const r = canvas.getBoundingClientRect();
       if (!r.width || !r.height) return null;
@@ -1411,9 +1430,25 @@
       c.drawImage(tx.canvas, dx - tx.pad, dy);
     }
 
+    function drawLeafIcon(c, cx, cy, muted, color) {
+      c.fillStyle = color;
+      c.fillRect(cx - 2, cy - 2, 4, 1);
+      c.fillRect(cx - 3, cy - 1, 6, 2);
+      c.fillRect(cx - 2, cy + 1, 4, 1);
+      c.fillRect(cx - 1, cy + 2, 2, 1);
+      c.fillRect(cx - 3, cy + 2, 2, 1);
+      if (muted) {
+        c.fillStyle = pal.panel;
+        for (let i = -3; i <= 3; i++) c.fillRect(cx + i, cy + i, 1, 1);
+        c.fillStyle = '#ff9b73';
+        for (let i = -2; i <= 2; i++) c.fillRect(cx + i, cy + i, 1, 1);
+      }
+    }
+
     function drawSpotifyBadge(c, cx, cy, connected, hot) {
+      const connecting = !!(spState && spState.connecting);
       const bg = connected ? '#1ed760' : hot ? '#1ed760' : '#1db954';
-      const ring = hot ? pal.cream : connected ? '#a8f5c2' : '#0f5c2a';
+      const ring = hot ? pal.cream : connecting ? pal.accent : connected ? '#a8f5c2' : '#0f5c2a';
       const wave = '#09150d';
       drawRing(c, cx, cy, 5, ring);
       fillCircle(c, cx, cy, 4, bg);
@@ -1632,12 +1667,13 @@
         if (timerView) {
           const urgent = tmState.ringing || (tmState.running && tmState.remaining <= 60);
           const accent = tmState.ringing && !reduced && pulse > 0.5 ? pal.cream : urgent ? '#ff9b73' : pal.accent;
-          // fila superior: reloj + tiempo grande + botón volver a música + Spotify
+          const hasAmb = !!(btnAmb && R.ambiente && typeof R.ambiente.isMuted === 'function');
+          // fila superior: reloj + tiempo grande + ambiente + volver a música + Spotify
           drawClockIcon(c, 18, 15, accent, pal.cream);
           const header = tmState.ringing ? 'TIEMPO! · PARAR' : 'ESTUDIO · ' + tmState.formatted;
           const splitAt = header.indexOf(' · ');
           const tx = pixelText(header, pal.cream);
-          const tAvail = (spMod ? 152 : 168) - 31;
+          const tAvail = (hasAmb ? 138 : spMod ? 152 : 168) - 31;
           const drawX = Math.round(31 + Math.max(0, (tAvail - tx.w) / 2));
           const txS = pixelText(header, pal.shadow);
           c.drawImage(txS.canvas, drawX - txS.pad + 1, LAY.title.y + 1);
@@ -1654,14 +1690,21 @@
           c.fillStyle = urgent ? '#ff9b73' : pal.mossHi;
           c.fillRect(31, LAY.title.underlineY, Math.max(4, Math.round(tAvail * (1 - tmState.progress))), 1);
 
-          // botón volver a música + Spotify
+          // botón ambiente + volver a música + Spotify
+          if (hasAmb) {
+            const aHot = expHot('amb');
+            const aMuted = R.ambiente.isMuted();
+            fillCapsule(c, BOX.exp.amb.x, BOX.exp.amb.y + 1, BOX.exp.amb.w, BOX.exp.amb.h - 2, aHot ? pal.cream : aMuted ? pal.barkHi : pal.moss, 0);
+            fillCapsule(c, BOX.exp.amb.x + 1, BOX.exp.amb.y + 2, BOX.exp.amb.w - 2, BOX.exp.amb.h - 4, pal.panelLo, 0);
+            drawLeafIcon(c, LAY.amb.cx, LAY.amb.cy, aMuted, aHot ? pal.cream : aMuted ? pal.dim : pal.mossHi);
+          }
           const mHot = expHot('mode');
           fillCapsule(c, BOX.exp.mode.x, BOX.exp.mode.y + 1, BOX.exp.mode.w, BOX.exp.mode.h - 2, mHot ? pal.cream : pal.barkLit, 0);
           fillCapsule(c, BOX.exp.mode.x + 1, BOX.exp.mode.y + 2, BOX.exp.mode.w - 2, BOX.exp.mode.h - 4, pal.panelLo, 0);
           drawNoteIcon(c, LAY.mode.cx, LAY.mode.cy, mHot ? pal.cream : pal.accent);
           if (spMod) drawSpotifyBadge(c, LAY.spotify.cx, LAY.spotify.cy, spOn, expHot('spotify'));
 
-          // fila inferior: play/pausa, reset, -5, +5, +10 y barra de avance
+          // fila inferior: play/pausa, reset, -5, +5 y barra amplia de avance
           const pHot = expHot('tmPlay');
           drawRing(c, 19, 35, 7, pHot ? pal.cream : tmState.ringing ? '#ff9b73' : tmState.running ? pal.accent : pal.accentDim);
           fillCircle(c, 19, 35, 5, pal.groove);
@@ -1672,18 +1715,19 @@
             drawPlayPause(c, 19, 35, tmState.running, tmState.running ? pal.accent : pal.cream);
           }
           const rHot = expHot('tmReset');
-          drawResetIcon(c, 37, 35, rHot ? pal.cream : pal.dim);
+          drawResetIcon(c, 38, 35, rHot ? pal.cream : pal.dim);
           drawPillBtn(c, BOX.tm.minus5, '-5', expHot('tmMinus5'), pal.dim);
-          drawPillBtn(c, BOX.tm.plus5, '+5', expHot('tmPlus5'), pal.mossHi);
-          drawPillBtn(c, BOX.tm.plus10, '+10', expHot('tmPlus10'), pal.accent);
+          drawPillBtn(c, BOX.tm.plus5, '+5', expHot('tmPlus5'), pal.accent);
 
-          // indicador visual restante a la derecha
-          const bx = 131;
-          const bw = 55;
-          fillCapsule(c, bx, 33, bw, 5, pal.groove, 0);
+          // indicador visual restante amplio a la derecha
+          const bx = 108;
+          const bw = 78;
+          fillCapsule(c, bx, 34, bw, 5, pal.groove, 0);
           const remW = Math.max(4, Math.round(bw * (1 - tmState.progress)));
-          fillCapsule(c, bx, 33, remW, 5, urgent ? '#ff9b73' : tmState.running ? pal.accent : pal.moss, 0);
-          drawMiniText(c, fmtTime(tmState.total), bx + 2, 27, pal.dim);
+          fillCapsule(c, bx, 34, remW, 5, urgent ? '#ff9b73' : tmState.running ? pal.accent : pal.moss, 0);
+          drawMiniText(c, fmtTime(tmState.remaining), bx + 2, 27, pal.cream);
+          const totStr = fmtTime(tmState.total);
+          drawMiniText(c, totStr, bx + bw - totStr.length * 4 + 1, 27, pal.dim);
         } else {
         // fila superior: vinilo girando + brazo de aguja, rótulo nítido y ecualizador
         const vLabel = spOn ? '#1db954' : pal.label;
@@ -1700,11 +1744,12 @@
         plot(c, tipX, tipY, 1, 1, playing ? pal.accent : pal.cream);
 
         // Rótulo de canción en dos tonos (título en crema vivo · artista en dorado suave)
+        const hasAmb = !!(btnAmb && R.ambiente && typeof R.ambiente.isMuted === 'function');
         const hasNotice = spNotice && performance.now() < spNoticeUntil;
         const title = hasNotice ? spNotice : spOn ? (spState.label || 'Spotify conectado') : track.label;
         const splitAt = title.indexOf(' · ');
         const tx = pixelText(title, pal.cream);
-        const titleX1 = tmMod && spMod ? 136 : spMod ? 151 : LAY.title.x1;
+        const titleX1 = hasAmb && spMod ? 120 : tmMod && spMod ? 136 : spMod ? 151 : LAY.title.x1;
         const tAvail = titleX1 - LAY.title.x0;
         let scrollOff = 0;
         if (tx.w > tAvail && !reduced) {
@@ -1743,7 +1788,7 @@
         c.fillRect(ulX, LAY.title.underlineY, hiW, 1);
 
         // ecualizador de 4 barras con tope dorado flotante al final de la fila superior
-        const eqX = tmMod && spMod ? 139 : spMod ? 154 : LAY.eq.x;
+        const eqX = hasAmb && spMod ? 123 : tmMod && spMod ? 139 : spMod ? 154 : LAY.eq.x;
         const eqRest = [3, 6, 4, 8];
         for (let i = 0; i < 4; i++) {
           const bx = eqX + i * 4;
@@ -1765,7 +1810,14 @@
           }
         }
 
-        // botón del cronómetro de estudio + botón Spotify
+        // botón de sonido ambiente + cronómetro de estudio + botón Spotify
+        if (hasAmb) {
+          const aHot = expHot('amb');
+          const aMuted = R.ambiente.isMuted();
+          fillCapsule(c, BOX.exp.amb.x, BOX.exp.amb.y + 1, BOX.exp.amb.w, BOX.exp.amb.h - 2, aHot ? pal.cream : aMuted ? pal.barkHi : pal.moss, 0);
+          fillCapsule(c, BOX.exp.amb.x + 1, BOX.exp.amb.y + 2, BOX.exp.amb.w - 2, BOX.exp.amb.h - 4, pal.panelLo, 0);
+          drawLeafIcon(c, LAY.amb.cx, LAY.amb.cy, aMuted, aHot ? pal.cream : aMuted ? pal.dim : pal.mossHi);
+        }
         if (tmMod) {
           const mHot = expHot('mode');
           const tmLit = tmActive();
