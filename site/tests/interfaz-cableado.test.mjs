@@ -20,6 +20,7 @@ describe('Cableado de regalo (interfaz)', () => {
       'vida.js',
       'brujula.js',
       'spotify.js',
+      'cronometro.js',
       'isla.js',
       'ambiente.js',
       'mundo-letras.js',

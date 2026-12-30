@@ -49,6 +49,7 @@
       play: { x: 11, y: 27, w: 16, h: 16 },
       seek: { x: 34, y: 27, w: 104, h: 16 },
       vol: { x: 140, y: 27, w: 49, h: 16 },
+      mode: { x: 158, y: 8, w: 14, h: 15 },
       spotify: { x: 173, y: 8, w: 16, h: 15 },
     },
     sp: {
@@ -57,6 +58,13 @@
       next: { x: 38, y: 27, w: 12, h: 16 },
       seek: { x: 52, y: 27, w: 86, h: 16 },
       vol: { x: 140, y: 27, w: 49, h: 16 },
+    },
+    tm: {
+      play: { x: 11, y: 27, w: 16, h: 16 },
+      reset: { x: 30, y: 27, w: 15, h: 16 },
+      minus5: { x: 49, y: 27, w: 22, h: 16 },
+      plus5: { x: 74, y: 27, w: 22, h: 16 },
+      plus10: { x: 99, y: 27, w: 27, h: 16 },
     },
   };
 
@@ -68,6 +76,7 @@
     play: { cx: 19, cy: 35, r: 7 },
     seek: { x0: 36, x1: 136, y: 35 },
     vol: { ticksX: 159, ticks: 10, step: 3, tickW: 2, y: 35 },
+    mode: { cx: 165, cy: 15 },
     spotify: { cx: 181, cy: 15 },
     spPlay: { cx: 29, cy: 35, r: 7 },
     spPrev: { cx: 14, cy: 35 },
@@ -80,9 +89,15 @@
     play: { x: 10, y: 27, w: 19, h: 17 },
     seek: { x: 33, y: 28, w: 106, h: 15 },
     vol: { x: 141, y: 28, w: 48, h: 15 },
+    mode: { x: 158, y: 8, w: 14, h: 15 },
     spotify: { x: 173, y: 8, w: 16, h: 15 },
     prev: { x: 8, y: 28, w: 12, h: 15 },
     next: { x: 38, y: 28, w: 12, h: 15 },
+    tmPlay: { x: 10, y: 27, w: 18, h: 17 },
+    tmReset: { x: 30, y: 28, w: 15, h: 15 },
+    tmMinus5: { x: 49, y: 28, w: 22, h: 15 },
+    tmPlus5: { x: 74, y: 28, w: 22, h: 15 },
+    tmPlus10: { x: 99, y: 28, w: 27, h: 15 },
   };
 
   /* ---------- paletas de la isla (día / atardecer / noche) ---------- */
@@ -183,6 +198,14 @@
     let spNoticeUntil = 0;
     function spConnected() {
       return !!(spMod && spState && spState.connected);
+    }
+
+    const tmMod = R.cronometro && typeof R.cronometro.getState === 'function' ? R.cronometro : null;
+    let tmState = tmMod ? tmMod.getState() : null;
+    let tmUnsub = null;
+    let mode = 'music'; // 'music' | 'timer'
+    function tmActive() {
+      return !!(tmMod && tmState && (tmState.running || tmState.ringing));
     }
 
     function loadPrefs() {
@@ -293,6 +316,13 @@
     const btnSpotify = spMod ? mkBtn('spotify', 'Conectar cuenta de Spotify') : null;
     const btnPrev = spMod ? mkBtn('prev', 'Canción anterior en Spotify') : null;
     const btnNext = spMod ? mkBtn('next', 'Siguiente canción en Spotify') : null;
+
+    const btnMode = tmMod ? mkBtn('mode', 'Cambiar a cronómetro de estudio') : null;
+    const btnTmPlay = tmMod ? mkBtn('tmPlay', 'Iniciar cronómetro de estudio') : null;
+    const btnTmReset = tmMod ? mkBtn('tmReset', 'Reiniciar cronómetro') : null;
+    const btnTmMinus5 = tmMod ? mkBtn('tmMinus5', 'Restar 5 minutos') : null;
+    const btnTmPlus5 = tmMod ? mkBtn('tmPlus5', 'Añadir 5 minutos') : null;
+    const btnTmPlus10 = tmMod ? mkBtn('tmPlus10', 'Añadir 10 minutos') : null;
 
     const srStatus = document.createElement('span');
     srStatus.className = 'isla__sr-only';
@@ -571,6 +601,73 @@
         if (spConnected()) spMod.next();
       });
     }
+    function updateTimerLabels() {
+      if (!tmMod || !tmState) return;
+      if (btnMode) {
+        btnMode.setAttribute('aria-label', mode === 'timer' ? 'Volver a música' : 'Abrir cronómetro de estudio');
+      }
+      if (btnTmPlay) {
+        btnTmPlay.setAttribute(
+          'aria-label',
+          tmState.ringing ? 'Detener alarma del cronómetro' : tmState.running ? 'Pausar cronómetro' : 'Iniciar cronómetro'
+        );
+      }
+    }
+    function syncFromTimer(nextTm) {
+      const wasRinging = !!(tmState && tmState.ringing);
+      tmState = nextTm || (tmMod ? tmMod.getState() : null);
+      if (tmState && tmState.ringing && !wasRinging) {
+        mode = 'timer';
+        expand();
+        srStatus.textContent = '¡Tiempo de estudio completado! Alarma sonando.';
+      }
+      updateTimerLabels();
+      applyMode();
+    }
+    if (btnMode) {
+      btnMode.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        mode = mode === 'timer' ? 'music' : 'timer';
+        updateTimerLabels();
+        applyMode();
+      });
+    }
+    if (btnTmPlay) {
+      btnTmPlay.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (tmMod) tmMod.toggle();
+      });
+    }
+    if (btnTmReset) {
+      btnTmReset.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (tmMod) tmMod.reset();
+      });
+    }
+    if (btnTmMinus5) {
+      btnTmMinus5.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (tmMod) tmMod.addMinutes(-5);
+      });
+    }
+    if (btnTmPlus5) {
+      btnTmPlus5.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (tmMod) tmMod.addMinutes(5);
+      });
+    }
+    if (btnTmPlus10) {
+      btnTmPlus10.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (tmMod) tmMod.addMinutes(10);
+      });
+    }
     function doPlayOrPause() {
       toggle();
     }
@@ -648,16 +745,20 @@
     }
     function applyMode() {
       const ready = controlsReady();
-      const spOn = ready && spConnected();
+      const timerView = ready && tmMod && mode === 'timer';
+      const musicView = ready && !timerView;
+      const spOn = musicView && spConnected();
       lastReady = ready;
       hit.classList.toggle('is-open', expanded);
-      btnPlay.hidden = false;
-      rngSeek.hidden = !ready;
-      rngVol.hidden = !ready;
-      rngSeek.tabIndex = ready ? 0 : -1;
-      rngVol.tabIndex = ready ? 0 : -1;
-      rngSeek.style.pointerEvents = ready ? 'auto' : 'none';
-      rngVol.style.pointerEvents = ready ? 'auto' : 'none';
+      btnPlay.hidden = timerView;
+      btnPlay.tabIndex = timerView ? -1 : 0;
+      btnPlay.style.pointerEvents = timerView ? 'none' : 'auto';
+      rngSeek.hidden = !musicView;
+      rngVol.hidden = !musicView;
+      rngSeek.tabIndex = musicView ? 0 : -1;
+      rngVol.tabIndex = musicView ? 0 : -1;
+      rngSeek.style.pointerEvents = musicView ? 'auto' : 'none';
+      rngVol.style.pointerEvents = musicView ? 'auto' : 'none';
       if (btnSpotify) {
         btnSpotify.hidden = !ready;
         btnSpotify.tabIndex = ready ? 0 : -1;
@@ -672,6 +773,19 @@
         btnNext.hidden = !spOn;
         btnNext.tabIndex = spOn ? 0 : -1;
         btnNext.style.pointerEvents = spOn ? 'auto' : 'none';
+      }
+      if (btnMode) {
+        btnMode.hidden = !ready;
+        btnMode.tabIndex = ready ? 0 : -1;
+        btnMode.style.pointerEvents = ready ? 'auto' : 'none';
+      }
+      const tmBtns = [btnTmPlay, btnTmReset, btnTmMinus5, btnTmPlus5, btnTmPlus10];
+      for (let i = 0; i < tmBtns.length; i++) {
+        const b = tmBtns[i];
+        if (!b) continue;
+        b.hidden = !timerView;
+        b.tabIndex = timerView ? 0 : -1;
+        b.style.pointerEvents = timerView ? 'auto' : 'none';
       }
       layout();
     }
@@ -773,7 +887,13 @@
       if (btnSpotify && spBtnBox) place(btnSpotify, spBtnBox);
       if (btnPrev && prevBox) place(btnPrev, prevBox);
       if (btnNext && nextBox) place(btnNext, nextBox);
-      btnPlay.style.pointerEvents = 'auto';
+      if (btnMode) place(btnMode, local(BOX.exp.mode));
+      if (btnTmPlay) place(btnTmPlay, local(BOX.tm.play));
+      if (btnTmReset) place(btnTmReset, local(BOX.tm.reset));
+      if (btnTmMinus5) place(btnTmMinus5, local(BOX.tm.minus5));
+      if (btnTmPlus5) place(btnTmPlus5, local(BOX.tm.plus5));
+      if (btnTmPlus10) place(btnTmPlus10, local(BOX.tm.plus10));
+      if (!(tmMod && mode === 'timer' && controlsReady())) btnPlay.style.pointerEvents = 'auto';
     }
 
     function bump() {
@@ -793,9 +913,9 @@
     }
     function collapse() {
       if (!expanded) return;
-      // No se recoge mientras el puntero esté encima, haya un arrastre activo
-      // o el foco de teclado viva dentro: el usuario está interactuando.
-      if (dragging || hoverInside || keyboardCtl()) return;
+      // No se recoge mientras el puntero esté encima, haya un arrastre activo,
+      // suene la alarma del cronómetro o el foco de teclado viva dentro.
+      if (dragging || hoverInside || keyboardCtl() || (tmState && tmState.ringing)) return;
       expanded = false;
       if (reduced) openT = 0;
       hoverCtl = null;
@@ -834,7 +954,19 @@
       if (!expanded || performance.now() - expandedAt > TAP_GRACE) return null;
       // Si el clic ya cae sobre un rango visible (listo), es suyo: la gracia
       // solo protege los clics que van al hit o al botón que aún se desplaza.
-      if (e.target === rngSeek || e.target === rngVol || e.target === btnSpotify || e.target === btnPrev || e.target === btnNext) return null;
+      if (
+        e.target === rngSeek ||
+        e.target === rngVol ||
+        e.target === btnSpotify ||
+        e.target === btnPrev ||
+        e.target === btnNext ||
+        e.target === btnMode ||
+        e.target === btnTmPlay ||
+        e.target === btnTmReset ||
+        e.target === btnTmMinus5 ||
+        e.target === btnTmPlus5 ||
+        e.target === btnTmPlus10
+      ) return null;
       const r = canvas.getBoundingClientRect();
       if (!r.width || !r.height) return null;
       const lx = ((e.clientX - r.left) / r.width) * CW;
@@ -908,6 +1040,10 @@
     if (spMod) {
       spUnsub = spMod.onChange(syncFromSpotify);
       Promise.resolve(spMod.init()).then((st) => syncFromSpotify(st));
+    }
+    if (tmMod) {
+      tmUnsub = tmMod.onChange(syncFromTimer);
+      syncFromTimer(tmMod.init());
     }
 
     /* ---------- fuente pixel-art 1-bit hecha a mano (4×6 / 5×6) ----------
@@ -1038,6 +1174,7 @@
         cx += gw + 1;
       }
       c = { canvas: off, w: Math.max(1, tw), h: 10, pad };
+      if (textCache.size >= 28) textCache.clear();
       textCache.set(key, c);
       return c;
     }
@@ -1238,6 +1375,42 @@
       }
     }
 
+    function drawClockIcon(c, cx, cy, color, handColor) {
+      drawRing(c, cx, cy, 4, color);
+      plot(c, cx, cy - 6, 3, 1, color);
+      plot(c, cx - 1, cy - 6, 3, 1, color);
+      c.fillStyle = handColor || color;
+      c.fillRect(cx, cy - 2, 1, 3);
+      c.fillRect(cx, cy, 3, 1);
+    }
+
+    function drawNoteIcon(c, cx, cy, color) {
+      c.fillStyle = color;
+      c.fillRect(cx - 2, cy + 1, 2, 2);
+      c.fillRect(cx - 1, cy - 3, 1, 5);
+      c.fillRect(cx - 1, cy - 3, 4, 1);
+      c.fillRect(cx + 2, cy - 3, 1, 4);
+      c.fillRect(cx + 1, cy, 2, 2);
+    }
+
+    function drawResetIcon(c, cx, cy, color) {
+      drawArc(c, cx, cy, 4, -Math.PI * 0.7, Math.PI * 0.85, color);
+      c.fillStyle = color;
+      c.fillRect(cx - 4, cy - 3, 2, 1);
+      c.fillRect(cx - 4, cy - 2, 1, 2);
+    }
+
+    function drawPillBtn(c, box, label, hot, accentCol) {
+      const bg = hot ? pal.panelHi : pal.panelLo;
+      const border = hot ? pal.cream : accentCol || pal.barkLit;
+      fillCapsule(c, box.x, box.y + 1, box.w, box.h - 2, border, 0);
+      fillCapsule(c, box.x + 1, box.y + 2, box.w - 2, box.h - 4, bg, 0);
+      const tx = pixelText(label, hot ? pal.cream : accentCol || pal.cream);
+      const dx = Math.round(box.x + (box.w - tx.w) / 2);
+      const dy = Math.round(box.y + 3);
+      c.drawImage(tx.canvas, dx - tx.pad, dy);
+    }
+
     function drawSpotifyBadge(c, cx, cy, connected, hot) {
       const bg = connected ? '#1ed760' : hot ? '#1ed760' : '#1db954';
       const ring = hot ? pal.cream : connected ? '#a8f5c2' : '#0f5c2a';
@@ -1377,6 +1550,24 @@
       if (restAlpha > 0) {
         c.save();
         c.globalAlpha = restAlpha;
+        if (tmActive()) {
+          /* ----- reposo con cronómetro activo: cuenta atrás compacta ----- */
+          const urgent = tmState.ringing || tmState.remaining <= 60;
+          const clockCol = tmState.ringing && !reduced && pulse > 0.5 ? pal.cream : urgent ? '#ff9b73' : pal.accent;
+          drawClockIcon(c, 77, 26, clockCol, pal.cream);
+          const lbl = tmState.ringing ? 'LISTO!' : tmState.formatted;
+          const tx = pixelText(lbl, urgent ? clockCol : pal.cream);
+          const txS = pixelText(lbl, pal.shadow);
+          const dx = Math.round(86 + Math.max(0, (44 - tx.w) / 2));
+          c.drawImage(txS.canvas, dx - txS.pad + 1, 21);
+          c.drawImage(tx.canvas, dx - tx.pad, 20);
+          // barra fina de progreso del estudio en la base de la cápsula
+          const barW = 56;
+          c.fillStyle = pal.groove;
+          c.fillRect(72, 31, barW, 2);
+          c.fillStyle = urgent ? '#ff9b73' : pal.mossHi;
+          c.fillRect(72, 31, Math.max(2, Math.round(barW * (1 - tmState.progress))), 2);
+        } else {
         /* ----- reposo: cero palabras (solo la canción se rotula al expandir) ----- */
         const pcx = 82;
         const pcy = 26;
@@ -1424,6 +1615,7 @@
         // lengüeta de corteza bajo el musgo
         c.fillStyle = pal.barkHi;
         c.fillRect(rect.x + 3, rect.y + rect.h - 4, 2, 1);
+        }
         c.restore();
       }
 
@@ -1432,11 +1624,68 @@
         c.globalAlpha = expAlpha;
         // el contenido solo ocupa el interior del panel (borde de 3 px libre)
         clipCapsule(c, rect.x + 3, rect.y + 3, rect.w - 6, rect.h - 6);
-        /* ----- expandida: dos filas limpias, cero texto en reposo ----- */
+        /* ----- expandida: modo estudio (cronómetro) o modo música ----- */
         const expHot = (ctl) => playHover(ctl) || focusCtl === ctl || (dragging && dragCtl === ctl);
-
-        // fila superior: vinilo girando + brazo de aguja, rótulo nítido y ecualizador
         const spOn = spConnected();
+        const timerView = !!(tmMod && mode === 'timer');
+
+        if (timerView) {
+          const urgent = tmState.ringing || (tmState.running && tmState.remaining <= 60);
+          const accent = tmState.ringing && !reduced && pulse > 0.5 ? pal.cream : urgent ? '#ff9b73' : pal.accent;
+          // fila superior: reloj + tiempo grande + botón volver a música + Spotify
+          drawClockIcon(c, 18, 15, accent, pal.cream);
+          const header = tmState.ringing ? 'TIEMPO! · PARAR' : 'ESTUDIO · ' + tmState.formatted;
+          const splitAt = header.indexOf(' · ');
+          const tx = pixelText(header, pal.cream);
+          const tAvail = (spMod ? 152 : 168) - 31;
+          const drawX = Math.round(31 + Math.max(0, (tAvail - tx.w) / 2));
+          const txS = pixelText(header, pal.shadow);
+          c.drawImage(txS.canvas, drawX - txS.pad + 1, LAY.title.y + 1);
+          if (splitAt > 0) {
+            const txA = pixelText(header.slice(0, splitAt), pal.dim);
+            const txB = pixelText(header.slice(splitAt), accent);
+            c.drawImage(txA.canvas, drawX - txA.pad, LAY.title.y);
+            c.drawImage(txB.canvas, drawX + txA.w + 1 - txB.pad, LAY.title.y);
+          } else {
+            c.drawImage(tx.canvas, drawX - tx.pad, LAY.title.y);
+          }
+          c.fillStyle = pal.groove;
+          c.fillRect(31, LAY.title.underlineY, tAvail, 1);
+          c.fillStyle = urgent ? '#ff9b73' : pal.mossHi;
+          c.fillRect(31, LAY.title.underlineY, Math.max(4, Math.round(tAvail * (1 - tmState.progress))), 1);
+
+          // botón volver a música + Spotify
+          const mHot = expHot('mode');
+          fillCapsule(c, BOX.exp.mode.x, BOX.exp.mode.y + 1, BOX.exp.mode.w, BOX.exp.mode.h - 2, mHot ? pal.cream : pal.barkLit, 0);
+          fillCapsule(c, BOX.exp.mode.x + 1, BOX.exp.mode.y + 2, BOX.exp.mode.w - 2, BOX.exp.mode.h - 4, pal.panelLo, 0);
+          drawNoteIcon(c, LAY.mode.cx, LAY.mode.cy, mHot ? pal.cream : pal.accent);
+          if (spMod) drawSpotifyBadge(c, LAY.spotify.cx, LAY.spotify.cy, spOn, expHot('spotify'));
+
+          // fila inferior: play/pausa, reset, -5, +5, +10 y barra de avance
+          const pHot = expHot('tmPlay');
+          drawRing(c, 19, 35, 7, pHot ? pal.cream : tmState.ringing ? '#ff9b73' : tmState.running ? pal.accent : pal.accentDim);
+          fillCircle(c, 19, 35, 5, pal.groove);
+          if (tmState.ringing) {
+            c.fillStyle = '#ff9b73';
+            c.fillRect(16, 32, 6, 6);
+          } else {
+            drawPlayPause(c, 19, 35, tmState.running, tmState.running ? pal.accent : pal.cream);
+          }
+          const rHot = expHot('tmReset');
+          drawResetIcon(c, 37, 35, rHot ? pal.cream : pal.dim);
+          drawPillBtn(c, BOX.tm.minus5, '-5', expHot('tmMinus5'), pal.dim);
+          drawPillBtn(c, BOX.tm.plus5, '+5', expHot('tmPlus5'), pal.mossHi);
+          drawPillBtn(c, BOX.tm.plus10, '+10', expHot('tmPlus10'), pal.accent);
+
+          // indicador visual restante a la derecha
+          const bx = 131;
+          const bw = 55;
+          fillCapsule(c, bx, 33, bw, 5, pal.groove, 0);
+          const remW = Math.max(4, Math.round(bw * (1 - tmState.progress)));
+          fillCapsule(c, bx, 33, remW, 5, urgent ? '#ff9b73' : tmState.running ? pal.accent : pal.moss, 0);
+          drawMiniText(c, fmtTime(tmState.total), bx + 2, 27, pal.dim);
+        } else {
+        // fila superior: vinilo girando + brazo de aguja, rótulo nítido y ecualizador
         const vLabel = spOn ? '#1db954' : pal.label;
         const vLabelLo = spOn ? '#137a37' : pal.labelLo;
         drawDisc(c, LAY.vinyl.cx, LAY.vinyl.cy, LAY.vinyl.r, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, vLabel, vLabelLo);
@@ -1455,7 +1704,7 @@
         const title = hasNotice ? spNotice : spOn ? (spState.label || 'Spotify conectado') : track.label;
         const splitAt = title.indexOf(' · ');
         const tx = pixelText(title, pal.cream);
-        const titleX1 = spMod ? 151 : LAY.title.x1;
+        const titleX1 = tmMod && spMod ? 136 : spMod ? 151 : LAY.title.x1;
         const tAvail = titleX1 - LAY.title.x0;
         let scrollOff = 0;
         if (tx.w > tAvail && !reduced) {
@@ -1494,7 +1743,7 @@
         c.fillRect(ulX, LAY.title.underlineY, hiW, 1);
 
         // ecualizador de 4 barras con tope dorado flotante al final de la fila superior
-        const eqX = spMod ? 154 : LAY.eq.x;
+        const eqX = tmMod && spMod ? 139 : spMod ? 154 : LAY.eq.x;
         const eqRest = [3, 6, 4, 8];
         for (let i = 0; i < 4; i++) {
           const bx = eqX + i * 4;
@@ -1516,7 +1765,14 @@
           }
         }
 
-        // botón pixel-art de Spotify en la esquina superior derecha
+        // botón del cronómetro de estudio + botón Spotify
+        if (tmMod) {
+          const mHot = expHot('mode');
+          const tmLit = tmActive();
+          fillCapsule(c, BOX.exp.mode.x, BOX.exp.mode.y + 1, BOX.exp.mode.w, BOX.exp.mode.h - 2, mHot ? pal.cream : tmLit ? pal.accent : pal.barkLit, 0);
+          fillCapsule(c, BOX.exp.mode.x + 1, BOX.exp.mode.y + 2, BOX.exp.mode.w - 2, BOX.exp.mode.h - 4, pal.panelLo, 0);
+          drawClockIcon(c, LAY.mode.cx, LAY.mode.cy, mHot ? pal.cream : tmLit ? pal.accent : pal.mossHi, pal.cream);
+        }
         if (spMod) {
           drawSpotifyBadge(c, LAY.spotify.cx, LAY.spotify.cy, spOn, expHot('spotify'));
         }
@@ -1604,6 +1860,7 @@
           const vi = Math.min(vTicks - 1, Math.max(0, Math.floor(volume * vTicks)));
           c.fillStyle = pal.cream;
           c.fillRect(vx0 + vi * LAY.vol.step, sy - 4, LAY.vol.tickW, 1);
+        }
         }
         c.restore();
       }
@@ -1737,6 +1994,9 @@
       if (playing && !reduced) spin += dt * 2.3;
 
       /* progreso */
+      if (tmMod) {
+        tmState = tmMod.getState();
+      }
       if (spConnected()) {
         const curSp = spMod.getState();
         spState = curSp;
@@ -1819,11 +2079,24 @@
         titleVisible: expanded,
         label: spConnected() ? (spState.label || 'Spotify conectado') : track.label,
         spotifyConnected: spConnected(),
+        mode,
+        timer: tmState ? Object.assign({}, tmState) : null,
       }),
+      setMode(m) {
+        if (m === 'timer' || m === 'music') {
+          mode = m;
+          updateTimerLabels();
+          applyMode();
+        }
+      },
       destroy() {
         if (spUnsub) {
           spUnsub();
           spUnsub = null;
+        }
+        if (tmUnsub) {
+          tmUnsub();
+          tmUnsub = null;
         }
         savePrefs(true);
         if (audio) {

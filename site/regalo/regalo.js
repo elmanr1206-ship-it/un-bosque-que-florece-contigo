@@ -248,11 +248,18 @@
     const pointer = { sx: -999, sy: -999, x: -999, y: -999, inside: false, type: 'mouse' };
     const trail = [];
     let trailT = 0;
+    let motaDirty = true;
 
     function drawMota() {
       if (!mctx) return;
+      if (!pointer.inside || pointer.type === 'touch') {
+        if (!motaDirty) return;
+        mctx.clearRect(0, 0, 17, 17);
+        motaDirty = false;
+        return;
+      }
+      motaDirty = true;
       mctx.clearRect(0, 0, 17, 17);
-      if (!pointer.inside || pointer.type === 'touch') return;
       // estela mínima: los últimos fotogramas del cursor
       for (let i = 0; i < trail.length; i++) {
         const s = trail[i];
@@ -323,8 +330,9 @@
       }
       dpr = Math.min(3, window.devicePixelRatio || 1);
       const k = clamp(fit * dpr, 1, 6);
-      const bw = fondoListo ? W * 2 : Math.max(W, Math.round(W * k));
-      const bh = fondoListo ? H * 2 : Math.max(H, Math.round(H * k));
+      const fondoScale = modoLigero ? 1 : 2;
+      const bw = fondoListo ? W * fondoScale : Math.max(W, Math.round(W * k));
+      const bh = fondoListo ? H * fondoScale : Math.max(H, Math.round(H * k));
       if (screenCv.width !== bw || screenCv.height !== bh) {
         screenCv.width = bw;
         screenCv.height = bh;
@@ -670,6 +678,30 @@
     let lastVirt = active;
     let portalApi = null;
     const perf = { frames: 0, drawMs: 0, lastDrawMs: 0 };
+    // Optimización adaptativa para equipos modestos: reduce resolución del
+    // lienzo de efectos (sigue siendo pixel-art nítido 1×) y suaviza FPS si el
+    // tiempo de dibujo sostenido supera el presupuesto.
+    const hwCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 8;
+    const hwMem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8;
+    let modoLigero = hwCores <= 4 || hwMem <= 4;
+    let smoothDrawMs = 4;
+    let lastNocheOpacity = -1;
+    // Objetos reutilizables para evitar asignaciones/GC en cada fotograma
+    const snapVista = Object.assign({}, snap0, { night: nocheVista, hour: horaVista });
+    const musicInfo = { playing: false, level: 0, react: 0 };
+    const ptrObj = { x: 0, y: 0 };
+    const renderOpts = {
+      bg: null,
+      map: null,
+      motes: 0.4,
+      moteLight: true,
+      fireflies: 0,
+      react: 0,
+      beamAmt: 0,
+      dappleAmt: 0,
+      ptr: null,
+    };
+    const luzOpts = { w: W, h: H };
 
     function startLoop() {
       if (running) return;
@@ -703,7 +735,9 @@
     function loop(now) {
       if (!running) return;
       raf = requestAnimationFrame(loop);
-      const frameMs = trans || saltoNoche || saltoHora || saltoPendiente ? TRANSITION_FRAME_MS : FRAME_MS;
+      const baseFrameMs = modoLigero && smoothDrawMs > 24 ? 1000 / 18 : FRAME_MS;
+      const transMs = modoLigero ? 1000 / 30 : TRANSITION_FRAME_MS;
+      const frameMs = trans || saltoNoche || saltoHora || saltoPendiente ? transMs : baseFrameMs;
       if (last && now - last < frameMs - 1.5) return;
       const raw = last ? (now - last) / 1000 : 1 / FPS;
       last = now;
@@ -812,9 +846,14 @@
       }
       // todo lo que se dibuja lee la noche y la hora visibles (fundidas); el
       // reloj, la brújula y el snapshot expuesto siguen con el estado real.
-      const snapVista = Object.assign({}, snap, { night: nocheVista, hour: horaVista });
+      Object.assign(snapVista, snap);
+      snapVista.night = nocheVista;
+      snapVista.hour = horaVista;
       const nocheFoto = fondoNocheListo ? nocheVista : 0;
-      if (fondoNocheImg) fondoNocheImg.style.opacity = String(nocheFoto);
+      if (fondoNocheImg && Math.abs(nocheFoto - lastNocheOpacity) > 0.001) {
+        lastNocheOpacity = nocheFoto;
+        fondoNocheImg.style.opacity = String(nocheFoto);
+      }
       // T-20: la luz natural sigue la hora y la noche visibles (también
       // durante un salto de la brújula), de modo que el día se vuelve
       // amanecer/atardecer/crepúsculo de forma continua.
@@ -827,6 +866,7 @@
       R.brujula.update(dtReal, t, snap, pointer.inside ? pointer.x : -999, pointer.inside ? pointer.y : -999, pointer.inside);
       if (islaApi) islaApi.tick(dtReal, snapVista, t);
       const lvl = islaApi ? islaApi.level() : 0;
+      const reactVal = islaApi && typeof islaApi.react === 'function' ? islaApi.react() : 0;
       R.vida.update(dt, t, snapVista, lvl);
       // T-15: paisaje sonoro sintetizado (viento, agua, lluvia, pájaros, grillos)
       if (R.ambiente) R.ambiente.update(dtReal, snapVista);
@@ -834,14 +874,12 @@
       // constelaciones; el dibujo procedural queda sólo como respaldo (si no
       // cargó) y sigue la noche visible.
       const fotoNochePeso = fondoNocheListo ? 1 : 0;
-      const musicInfo = islaApi
-        ? {
-            playing: !!(islaApi.status && islaApi.status().playing),
-            level: lvl,
-            react: typeof islaApi.react === 'function' ? islaApi.react() : 0,
-          }
-        : null;
-      if (mundoVivo) mundoVivo.update(dtReal, t, snapVista, pointer, cfg, fotoNochePeso, musicInfo);
+      if (islaApi) {
+        musicInfo.playing = !!(islaApi.status && islaApi.status().playing);
+        musicInfo.level = lvl;
+        musicInfo.react = reactVal;
+      }
+      if (mundoVivo) mundoVivo.update(dtReal, t, snapVista, pointer, cfg, fotoNochePeso, islaApi ? musicInfo : null);
 
       // fotograma lógico 384×216
       const t0 = performance.now();
@@ -853,18 +891,19 @@
         fctx.drawImage(bgCanvas, 0, 0);
         R.paletas.drawSky(fctx, virt, snapVista, t);
       }
-      built.render(fctx, t, cfg.still, {
-        bg: null,
-        map: virt.map,
-        motes: 0.4,
-        moteLight: true,
-        fireflies: clamp01(snapVista.night * 0.5),
-        react: islaApi ? islaApi.react() : 0,
-        beamAmt: clamp01(0.9 - snapVista.night * 0.76) * (1 - 0.34 * snapVista.rain) * (1 - 0.24 * snapVista.fog),
-        dappleAmt: clamp01(1 - snapVista.night) * (1 - 0.55 * snapVista.rain) * (1 - 0.4 * snapVista.fog),
-        // T-15: el puntero alimenta las reacciones de fauna (ciervo/ardilla)
-        ptr: pointer.inside ? { x: pointer.x, y: pointer.y } : null,
-      });
+      renderOpts.map = virt.map;
+      renderOpts.fireflies = clamp01(snapVista.night * 0.5);
+      renderOpts.react = reactVal;
+      renderOpts.beamAmt = clamp01(0.9 - snapVista.night * 0.76) * (1 - 0.34 * snapVista.rain) * (1 - 0.24 * snapVista.fog);
+      renderOpts.dappleAmt = clamp01(1 - snapVista.night) * (1 - 0.55 * snapVista.rain) * (1 - 0.4 * snapVista.fog);
+      if (pointer.inside) {
+        ptrObj.x = pointer.x;
+        ptrObj.y = pointer.y;
+        renderOpts.ptr = ptrObj;
+      } else {
+        renderOpts.ptr = null;
+      }
+      built.render(fctx, t, cfg.still, renderOpts);
       R.vida.draw(fctx, t, snapVista, virt);
       R.brujula.draw(fctx, snap);
 
@@ -872,22 +911,21 @@
       sctx.globalAlpha = 1;
       if (fondoListo) {
         // Las fotos HD quedan en capas DOM y el compositor las mezcla por
-        // opacidad. Este canvas solo pinta luces y arte vivo a 2× lógico.
+        // opacidad. Este canvas solo pinta luces y arte vivo.
         sctx.clearRect(0, 0, screenCv.width, screenCv.height);
         sctx.globalCompositeOperation = 'source-over';
-        sctx.imageSmoothingEnabled = true;
-        sctx.imageSmoothingQuality = 'high';
+        sctx.imageSmoothingEnabled = !modoLigero;
+        if (!modoLigero) sctx.imageSmoothingQuality = 'high';
         if (R.luz && typeof R.luz.aplicar === 'function') {
-          R.luz.aplicar(sctx, luzVista, {
-            w: screenCv.width,
-            h: screenCv.height,
-          });
+          luzOpts.w = screenCv.width;
+          luzOpts.h = screenCv.height;
+          R.luz.aplicar(sctx, luzVista, luzOpts);
         }
         if (mundoVivo) mundoVivo.drawBase(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
         sctx.imageSmoothingEnabled = false;
         sctx.drawImage(frame, 0, 0, screenCv.width, screenCv.height);
         if (mundoVivo) mundoVivo.drawAire(sctx, t, snapVista, pointer, screenCv.width, screenCv.height);
-      } else if (escalaFina) {
+      } else if (escalaFina && !modoLigero) {
         // T-18: una sola pasada Scale2x (384×216 → 768×432), ampliación nítida
         // ×2 (768×432 → 1536×864) y remate bilineal 1.25× al lienzo real;
         // mantiene el detalle de T-16 con el coste por frame de T-17.
@@ -907,6 +945,11 @@
       perf.lastDrawMs = performance.now() - t0;
       perf.frames++;
       perf.drawMs += perf.lastDrawMs;
+      smoothDrawMs += (perf.lastDrawMs - smoothDrawMs) * 0.12;
+      if (!modoLigero && perf.frames > 30 && smoothDrawMs > 18) {
+        modoLigero = true;
+        layout();
+      }
 
       // estela y mota de luz
       pushTrail(dtReal);

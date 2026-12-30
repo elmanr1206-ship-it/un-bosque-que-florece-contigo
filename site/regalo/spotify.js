@@ -135,6 +135,7 @@
   let sdkPlayer = null;
   let sdkDeviceId = null;
   let initDone = false;
+  let retryAfterUntil = 0;
 
   const state = {
     configured: !!readConfig().clientId,
@@ -297,6 +298,11 @@
         ),
       }));
     }
+    if (res.status === 429) {
+      const ra = Number(res.headers && res.headers.get && res.headers.get('Retry-After')) || 5;
+      retryAfterUntil = Date.now() + Math.min(30, Math.max(2, ra)) * 1000;
+      return res;
+    }
     if (res.status === 403) {
       try {
         const err = await res.clone().json();
@@ -353,6 +359,7 @@
 
   async function pollNow() {
     if (!state.connected) return;
+    if (retryAfterUntil && Date.now() < retryAfterUntil) return;
     try {
       const res = await apiFetch('/me/player');
       if (!res) return;
@@ -364,7 +371,8 @@
       const data = await res.json();
       applyPlayerPayload(data);
     } catch (e) {
-      /* red temporalmente caída: conservamos último estado */
+      state.error = 'Sin conexión con Spotify';
+      emit();
     }
   }
 
@@ -515,6 +523,36 @@
     emit();
   }
 
+  async function transferToBestDevice() {
+    if (sdkDeviceId) {
+      const tr = await apiFetch('/me/player', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_ids: [sdkDeviceId], play: true }),
+      });
+      if (tr && (tr.ok || tr.status === 204)) return true;
+    }
+    try {
+      const devRes = await apiFetch('/me/player/devices');
+      if (devRes && devRes.ok) {
+        const payload = await devRes.json();
+        const list = payload && Array.isArray(payload.devices) ? payload.devices : [];
+        const pick = list.find((d) => d && !d.is_restricted && d.id);
+        if (pick) {
+          const tr = await apiFetch('/me/player', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ device_ids: [pick.id], play: true }),
+          });
+          if (tr && (tr.ok || tr.status === 204)) return true;
+        }
+      }
+    } catch (e) {
+      /* nada */
+    }
+    return false;
+  }
+
   async function play() {
     if (!state.connected) return false;
     if (sdkPlayer && state.deviceId && state.deviceId === sdkDeviceId) {
@@ -532,21 +570,22 @@
     const res = await apiFetch('/me/player/play' + q, { method: 'PUT' });
     if (res && (res.ok || res.status === 204)) {
       state.playing = true;
+      state.error = '';
       state.updatedAt = performance.now();
       emit();
       setTimeout(pollNow, 350);
       return true;
     }
-    if (res && res.status === 404 && sdkDeviceId) {
-      await apiFetch('/me/player', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_ids: [sdkDeviceId], play: true }),
-      });
-      setTimeout(pollNow, 450);
-      return true;
-    }
     if (res && res.status === 404) {
+      const moved = await transferToBestDevice();
+      if (moved) {
+        state.playing = true;
+        state.error = '';
+        state.updatedAt = performance.now();
+        emit();
+        setTimeout(pollNow, 450);
+        return true;
+      }
       state.error = 'Abre Spotify en un dispositivo';
       emit();
     }

@@ -205,6 +205,7 @@ canvas {
   height: 52px;
   z-index: 40;
   pointer-events: none;
+  contain: layout style paint;
 }
 
 .isla__lienzo {
@@ -290,6 +291,7 @@ canvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   will-change: transform;
+  contain: layout style paint;
 }
 
 /* Fade-in desde negro al abrir. */
