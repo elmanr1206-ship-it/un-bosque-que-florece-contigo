@@ -49,6 +49,14 @@
       play: { x: 11, y: 27, w: 16, h: 16 },
       seek: { x: 34, y: 27, w: 104, h: 16 },
       vol: { x: 140, y: 27, w: 49, h: 16 },
+      spotify: { x: 173, y: 8, w: 16, h: 15 },
+    },
+    sp: {
+      prev: { x: 8, y: 27, w: 12, h: 16 },
+      play: { x: 21, y: 27, w: 16, h: 16 },
+      next: { x: 38, y: 27, w: 12, h: 16 },
+      seek: { x: 52, y: 27, w: 86, h: 16 },
+      vol: { x: 140, y: 27, w: 49, h: 16 },
     },
   };
 
@@ -60,6 +68,11 @@
     play: { cx: 19, cy: 35, r: 7 },
     seek: { x0: 36, x1: 136, y: 35 },
     vol: { ticksX: 159, ticks: 10, step: 3, tickW: 2, y: 35 },
+    spotify: { cx: 181, cy: 15 },
+    spPlay: { cx: 29, cy: 35, r: 7 },
+    spPrev: { cx: 14, cy: 35 },
+    spNext: { cx: 44, cy: 35 },
+    spSeek: { x0: 54, x1: 136, y: 35 },
   };
 
   /* Horquillas de foco de la isla abierta (coordenadas del lienzo). */
@@ -67,6 +80,9 @@
     play: { x: 10, y: 27, w: 19, h: 17 },
     seek: { x: 33, y: 28, w: 106, h: 15 },
     vol: { x: 141, y: 28, w: 48, h: 15 },
+    spotify: { x: 173, y: 8, w: 16, h: 15 },
+    prev: { x: 8, y: 28, w: 12, h: 15 },
+    next: { x: 38, y: 28, w: 12, h: 15 },
   };
 
   /* ---------- paletas de la isla (día / atardecer / noche) ---------- */
@@ -159,6 +175,15 @@
     let analyser = null;
     let freqData = null;
     let analyserTried = false;
+
+    const spMod = R.spotify && typeof R.spotify.getState === 'function' ? R.spotify : null;
+    let spState = spMod ? spMod.getState() : null;
+    let spUnsub = null;
+    let spNotice = '';
+    let spNoticeUntil = 0;
+    function spConnected() {
+      return !!(spMod && spState && spState.connected);
+    }
 
     function loadPrefs() {
       try {
@@ -265,6 +290,10 @@
     rngSeek.value = '0';
     rngVol.value = String(volume);
 
+    const btnSpotify = spMod ? mkBtn('spotify', 'Conectar cuenta de Spotify') : null;
+    const btnPrev = spMod ? mkBtn('prev', 'Canción anterior en Spotify') : null;
+    const btnNext = spMod ? mkBtn('next', 'Siguiente canción en Spotify') : null;
+
     const srStatus = document.createElement('span');
     srStatus.className = 'isla__sr-only';
     srStatus.setAttribute('role', 'status');
@@ -354,14 +383,73 @@
     }
 
     function updatePlayLabel() {
+      if (spConnected()) {
+        const label = spState.title ? '«' + spState.title + '»' + (spState.artist ? ' de ' + spState.artist : '') : 'Spotify';
+        btnPlay.setAttribute('aria-label', playing ? 'Pausar ' + label : 'Reproducir ' + label);
+        btnPlay.setAttribute('aria-disabled', 'false');
+        rngSeek.disabled = !(duration > 0);
+        hit.classList.remove('has-error');
+        if (btnSpotify) btnSpotify.setAttribute('aria-label', 'Desconectar cuenta de Spotify');
+        return;
+      }
       const name = '«' + track.title + '» de ' + track.artist;
       btnPlay.setAttribute('aria-label', broken ? 'Audio no disponible: ' + name : playing ? 'Pausar ' + name : 'Reproducir ' + name);
       btnPlay.setAttribute('aria-disabled', broken ? 'true' : 'false');
       rngSeek.disabled = broken;
       hit.classList.toggle('has-error', broken);
+      if (btnSpotify) btnSpotify.setAttribute('aria-label', 'Conectar cuenta de Spotify');
+    }
+
+    function syncFromSpotify(nextSp) {
+      const wasConn = spConnected();
+      spState = nextSp || (spMod ? spMod.getState() : null);
+      const isConn = spConnected();
+      if (isConn) {
+        if (!wasConn && audio && !audio.paused) {
+          try {
+            audio.pause();
+          } catch (e) {
+            /* nada */
+          }
+        }
+        playing = !!spState.playing;
+        fade = playing ? 1 : 0;
+        fadeTarget = fade;
+        pauseAfterFade = false;
+        if (!seeking && !dragging) {
+          curTime = spState.position || 0;
+          duration = spState.duration || 0;
+          if (typeof spState.volume === 'number' && isFinite(spState.volume)) {
+            volume = clamp01(spState.volume);
+            rngVol.value = String(volume);
+          }
+        }
+        if (spState.error) {
+          spNotice = spState.error;
+          spNoticeUntil = performance.now() + 4500;
+          srStatus.textContent = spState.error;
+        }
+      } else if (wasConn) {
+        playing = false;
+        fade = 0;
+        fadeTarget = 0;
+        curTime = audio && isFinite(audio.currentTime) ? audio.currentTime : savedTime;
+        duration = audio && isFinite(audio.duration) ? audio.duration : 0;
+      }
+      updatePlayLabel();
+      applyMode();
     }
 
     function doPlay() {
+      if (spConnected()) {
+        playing = true;
+        fade = 1;
+        fadeTarget = 1;
+        spMod.play();
+        updatePlayLabel();
+        bump();
+        return;
+      }
       ensureAudio();
       if (!audio || broken) return;
       playing = true;
@@ -398,6 +486,15 @@
       bump();
     }
     function doPause() {
+      if (spConnected()) {
+        playing = false;
+        fade = 0;
+        fadeTarget = 0;
+        spMod.pause();
+        updatePlayLabel();
+        bump();
+        return;
+      }
       if (!playing) return;
       playing = false;
       fadeTarget = 0;
@@ -414,6 +511,13 @@
 
     function setSeekFraction(f) {
       f = clamp01(f);
+      if (spConnected()) {
+        if (duration > 0) {
+          curTime = f * duration;
+          spMod.seek(curTime);
+        }
+        return;
+      }
       if (!audio) {
         curTime = f * (duration || 0);
         seekPreview = curTime;
@@ -435,6 +539,38 @@
       e.preventDefault();
       doPlayOrPause();
     });
+    if (btnSpotify) {
+      btnSpotify.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (spConnected()) {
+          spMod.disconnect();
+          srStatus.textContent = 'Spotify desconectado. Volviendo al audio del bosque.';
+          return;
+        }
+        Promise.resolve(spMod.connect()).then((res) => {
+          if (res && res.ok === false && res.reason === 'missing_client_id') {
+            spNotice = 'Falta Client ID en spotify.js';
+            spNoticeUntil = performance.now() + 4500;
+            srStatus.textContent = 'Configura tu Client ID de Spotify en spotify.js para conectar tu cuenta.';
+          }
+        });
+      });
+    }
+    if (btnPrev) {
+      btnPrev.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (spConnected()) spMod.previous();
+      });
+    }
+    if (btnNext) {
+      btnNext.addEventListener('click', (e) => {
+        e.preventDefault();
+        bump();
+        if (spConnected()) spMod.next();
+      });
+    }
     function doPlayOrPause() {
       toggle();
     }
@@ -469,7 +605,8 @@
 
     rngVol.addEventListener('input', () => {
       volume = clamp01(Number(rngVol.value));
-      if (audio) audio.volume = clamp01(volume * (fade * fade * (3 - 2 * fade)));
+      if (spConnected()) spMod.setVolume(volume);
+      else if (audio) audio.volume = clamp01(volume * (fade * fade * (3 - 2 * fade)));
       savePrefs(true);
       bump();
     });
@@ -511,6 +648,7 @@
     }
     function applyMode() {
       const ready = controlsReady();
+      const spOn = ready && spConnected();
       lastReady = ready;
       hit.classList.toggle('is-open', expanded);
       btnPlay.hidden = false;
@@ -520,6 +658,21 @@
       rngVol.tabIndex = ready ? 0 : -1;
       rngSeek.style.pointerEvents = ready ? 'auto' : 'none';
       rngVol.style.pointerEvents = ready ? 'auto' : 'none';
+      if (btnSpotify) {
+        btnSpotify.hidden = !ready;
+        btnSpotify.tabIndex = ready ? 0 : -1;
+        btnSpotify.style.pointerEvents = ready ? 'auto' : 'none';
+      }
+      if (btnPrev) {
+        btnPrev.hidden = !spOn;
+        btnPrev.tabIndex = spOn ? 0 : -1;
+        btnPrev.style.pointerEvents = spOn ? 'auto' : 'none';
+      }
+      if (btnNext) {
+        btnNext.hidden = !spOn;
+        btnNext.tabIndex = spOn ? 0 : -1;
+        btnNext.style.pointerEvents = spOn ? 'auto' : 'none';
+      }
       layout();
     }
 
@@ -556,9 +709,13 @@
           h,
         };
       };
-      const playBox = local(mixRect(BOX.rest.play, BOX.exp.play, false));
-      const seekBox = local(BOX.exp.seek);
+      const spOn = spConnected();
+      const playBox = local(mixRect(BOX.rest.play, spOn ? BOX.sp.play : BOX.exp.play, false));
+      const seekBox = local(spOn ? BOX.sp.seek : BOX.exp.seek);
       const volBox = local(BOX.exp.vol);
+      const spBtnBox = btnSpotify ? local(BOX.exp.spotify) : null;
+      const prevBox = btnPrev ? local(BOX.sp.prev) : null;
+      const nextBox = btnNext ? local(BOX.sp.next) : null;
 
       if (controlsReady()) {
         const lo = -hx;
@@ -567,30 +724,40 @@
         // 2 px de holgura entre áreas: el redondeo subpíxel del navegador
         // volvería a tocarlas si se colocan a hueso.
         let gap = 2;
-        const keep = avail - (playBox.w + volBox.w + 2 * gap);
-        if (keep < seekBox.w) {
-          const w = Math.max(Math.min(seekBox.w, target), keep);
-          seekBox.x += (seekBox.w - w) / 2;
-          seekBox.w = w;
-        }
-        const total = playBox.w + seekBox.w + volBox.w;
-        if (total + 2 * gap > avail) gap = Math.max(0, (avail - total) / 2);
-        // Se empuja lo justo: primero hacia la izquierda para abrir hueco al
-        // surco y al volumen, y después se respetan los bordes del lienzo.
-        seekBox.x = Math.min(seekBox.x, volBox.x - gap - seekBox.w);
-        playBox.x = Math.min(playBox.x, seekBox.x - gap - playBox.w);
-        if (playBox.x < lo) playBox.x = lo;
-        seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
-        volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
-        if (volBox.x + volBox.w > hi) {
-          volBox.x = hi - volBox.w;
+        if (!spOn) {
+          const keep = avail - (playBox.w + volBox.w + 2 * gap);
+          if (keep < seekBox.w) {
+            const w = Math.max(Math.min(seekBox.w, target), keep);
+            seekBox.x += (seekBox.w - w) / 2;
+            seekBox.w = w;
+          }
+          const total = playBox.w + seekBox.w + volBox.w;
+          if (total + 2 * gap > avail) gap = Math.max(0, (avail - total) / 2);
+          // Se empuja lo justo: primero hacia la izquierda para abrir hueco al
+          // surco y al volumen, y después se respetan los bordes del lienzo.
           seekBox.x = Math.min(seekBox.x, volBox.x - gap - seekBox.w);
           playBox.x = Math.min(playBox.x, seekBox.x - gap - playBox.w);
-          if (playBox.x < lo) {
-            playBox.x = lo;
-            seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
-            volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
+          if (playBox.x < lo) playBox.x = lo;
+          seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
+          volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
+          if (volBox.x + volBox.w > hi) {
+            volBox.x = hi - volBox.w;
+            seekBox.x = Math.min(seekBox.x, volBox.x - gap - seekBox.w);
+            playBox.x = Math.min(playBox.x, seekBox.x - gap - playBox.w);
+            if (playBox.x < lo) {
+              playBox.x = lo;
+              seekBox.x = Math.max(seekBox.x, playBox.x + playBox.w + gap);
+              volBox.x = Math.max(volBox.x, seekBox.x + seekBox.w + gap);
+            }
           }
+        } else {
+          prevBox.x = Math.max(lo, prevBox.x);
+          playBox.x = Math.max(prevBox.x + prevBox.w + gap, playBox.x);
+          nextBox.x = Math.max(playBox.x + playBox.w + gap, nextBox.x);
+          seekBox.x = Math.max(nextBox.x + nextBox.w + gap, seekBox.x);
+          if (volBox.x + volBox.w > hi) volBox.x = hi - volBox.w;
+          const maxSeekW = Math.max(20, volBox.x - gap - seekBox.x);
+          if (seekBox.w > maxSeekW) seekBox.w = maxSeekW;
         }
       }
 
@@ -603,6 +770,9 @@
       place(btnPlay, playBox);
       place(rngSeek, seekBox);
       place(rngVol, volBox);
+      if (btnSpotify && spBtnBox) place(btnSpotify, spBtnBox);
+      if (btnPrev && prevBox) place(btnPrev, prevBox);
+      if (btnNext && nextBox) place(btnNext, nextBox);
       btnPlay.style.pointerEvents = 'auto';
     }
 
@@ -664,7 +834,7 @@
       if (!expanded || performance.now() - expandedAt > TAP_GRACE) return null;
       // Si el clic ya cae sobre un rango visible (listo), es suyo: la gracia
       // solo protege los clics que van al hit o al botón que aún se desplaza.
-      if (e.target === rngSeek || e.target === rngVol) return null;
+      if (e.target === rngSeek || e.target === rngVol || e.target === btnSpotify || e.target === btnPrev || e.target === btnNext) return null;
       const r = canvas.getBoundingClientRect();
       if (!r.width || !r.height) return null;
       const lx = ((e.clientX - r.left) / r.width) * CW;
@@ -735,6 +905,10 @@
     /* Carga perezosa: no se crea <audio> ni se pide so-fine.mp3 en reposo;
        ensureAudio() se invoca en el primer gesto de reproducción (doPlay). */
     applyMode();
+    if (spMod) {
+      spUnsub = spMod.onChange(syncFromSpotify);
+      Promise.resolve(spMod.init()).then((st) => syncFromSpotify(st));
+    }
 
     /* ---------- fuente pixel-art 1-bit hecha a mano (4×6 / 5×6) ----------
        Dibuja cada carácter píxel a píxel sin depender del suavizado del
@@ -743,6 +917,14 @@
       ' ': ['..', '..', '..', '..', '..', '..'],
       '·': ['..', '..', '.#', '.#', '..', '..'],
       '.': ['..', '..', '..', '..', '..', '.#'],
+      ',': ['..', '..', '..', '..', '.#', '#.'],
+      "'": ['.#', '.#', '..', '..', '..', '..'],
+      '!': ['.#', '.#', '.#', '.#', '..', '.#'],
+      '?': ['.##.', '#..#', '..#.', '.#..', '....', '.#..'],
+      '(': ['.#', '#.', '#.', '#.', '#.', '.#'],
+      ')': ['#.', '.#', '.#', '.#', '.#', '#.'],
+      '&': ['.##.', '#..#', '.##.', '#.#.', '#..#', '.###'],
+      '+': ['...', '.#.', '###', '.#.', '...', '...'],
       ':': ['..', '.#', '..', '..', '.#', '..'],
       '-': ['...', '...', '###', '...', '...', '...'],
       '/': ['..#', '..#', '.#.', '.#.', '#..', '#..'],
@@ -810,8 +992,18 @@
       z: ['....', '....', '####', '..#.', '.#..', '####'],
     };
 
+    const ACCENTS = {
+      á: 'a', à: 'a', ä: 'a', â: 'a', ã: 'a', Á: 'A', À: 'A', Ä: 'A', Â: 'A',
+      é: 'e', è: 'e', ë: 'e', ê: 'e', É: 'E', È: 'E', Ë: 'E', Ê: 'E',
+      í: 'i', ì: 'i', ï: 'i', î: 'i', Í: 'I', Ì: 'I', Ï: 'I', Î: 'I',
+      ó: 'o', ò: 'o', ö: 'o', ô: 'o', õ: 'o', Ó: 'O', Ò: 'O', Ö: 'O', Ô: 'O',
+      ú: 'u', ù: 'u', ü: 'u', û: 'u', Ú: 'U', Ù: 'U', Ü: 'U', Û: 'U',
+      ñ: 'n', Ñ: 'N', ç: 'c', Ç: 'C', '—': '-', '–': '-', '’': "'", '‘': "'",
+    };
+
     function glyphOf(ch) {
-      return GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS[' '];
+      const n = ACCENTS[ch] || ch;
+      return GLYPHS[n] || GLYPHS[n.toUpperCase()] || GLYPHS[' '];
     }
 
     function pixelText(text, color) {
@@ -1029,6 +1221,36 @@
       }
     }
 
+    function drawSkip(c, cx, cy, dir, color) {
+      c.fillStyle = color;
+      if (dir < 0) {
+        // anterior: |<
+        c.fillRect(cx - 3, cy - 2, 1, 5);
+        c.fillRect(cx - 1, cy, 1, 1);
+        c.fillRect(cx, cy - 1, 1, 3);
+        c.fillRect(cx + 1, cy - 2, 1, 5);
+      } else {
+        // siguiente: >|
+        c.fillRect(cx - 2, cy - 2, 1, 5);
+        c.fillRect(cx - 1, cy - 1, 1, 3);
+        c.fillRect(cx, cy, 1, 1);
+        c.fillRect(cx + 2, cy - 2, 1, 5);
+      }
+    }
+
+    function drawSpotifyBadge(c, cx, cy, connected, hot) {
+      const bg = connected ? '#1db954' : hot ? pal.mossHi : pal.barkHi;
+      const ring = hot ? pal.cream : connected ? '#69e596' : pal.barkLit;
+      const wave = connected ? '#0b1810' : pal.panel;
+      drawRing(c, cx, cy, 5, ring);
+      fillCircle(c, cx, cy, 4, bg);
+      // tres ondas características en pixel-art
+      c.fillStyle = wave;
+      c.fillRect(cx - 2, cy - 2, 5, 1);
+      c.fillRect(cx - 2, cy, 4, 1);
+      c.fillRect(cx - 1, cy + 2, 3, 1);
+    }
+
     /* ---------- dibujo principal de la isla ---------- */
     function draw(snap, t) {
       const c = ctx;
@@ -1173,8 +1395,10 @@
         }
         drawDisc(c, pcx, pcy, 6, pal.vinyl, pal.vinylLo, pal.vinylHi, 0);
         drawPlayPause(c, pcx, pcy, playing, playCol);
-        // vinilo con etiqueta cálida
-        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
+        // vinilo con etiqueta cálida (verde Spotify si está enlazado)
+        const vLabel = spConnected() ? '#1db954' : pal.label;
+        const vLabelLo = spConnected() ? '#137a37' : pal.labelLo;
+        drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, vLabel, vLabelLo);
         // cuatro barritas de ecualizador con tope dorado flotante (peak-hold)
         const restH = [2, 4, 3, 5];
         for (let i = 0; i < 4; i++) {
@@ -1212,7 +1436,10 @@
         const expHot = (ctl) => playHover(ctl) || focusCtl === ctl || (dragging && dragCtl === ctl);
 
         // fila superior: vinilo girando + brazo de aguja, rótulo nítido y ecualizador
-        drawDisc(c, LAY.vinyl.cx, LAY.vinyl.cy, LAY.vinyl.r, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
+        const spOn = spConnected();
+        const vLabel = spOn ? '#1db954' : pal.label;
+        const vLabelLo = spOn ? '#137a37' : pal.labelLo;
+        drawDisc(c, LAY.vinyl.cx, LAY.vinyl.cy, LAY.vinyl.r, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, vLabel, vLabelLo);
         // Brazo minimalista del tocadiscos: pivota sobre el vinilo al reproducir
         const pivX = LAY.vinyl.cx + 8;
         const pivY = LAY.vinyl.cy - 6;
@@ -1224,12 +1451,27 @@
         plot(c, tipX, tipY, 1, 1, playing ? pal.accent : pal.cream);
 
         // Rótulo de canción en dos tonos (título en crema vivo · artista en dorado suave)
-        const title = track.label;
+        const hasNotice = spNotice && performance.now() < spNoticeUntil;
+        const title = hasNotice ? spNotice : spOn ? (spState.label || 'Spotify conectado') : track.label;
         const splitAt = title.indexOf(' · ');
         const tx = pixelText(title, pal.cream);
-        const tAvail = LAY.title.x1 - LAY.title.x0;
-        const drawX = Math.round(LAY.title.x0 + Math.max(0, (tAvail - tx.w) / 2));
+        const titleX1 = spMod ? 151 : LAY.title.x1;
+        const tAvail = titleX1 - LAY.title.x0;
+        let scrollOff = 0;
+        if (tx.w > tAvail && !reduced) {
+          const overflow = tx.w - tAvail + 6;
+          const period = overflow / 16 + 3;
+          const ph = t % period;
+          if (ph > 1.2) scrollOff = Math.min(overflow, Math.floor((ph - 1.2) * 16));
+        }
+        const drawX = tx.w > tAvail
+          ? LAY.title.x0 - scrollOff
+          : Math.round(LAY.title.x0 + Math.max(0, (tAvail - tx.w) / 2));
         const txShadow = pixelText(title, pal.shadow);
+        c.save();
+        c.beginPath();
+        c.rect(LAY.title.x0 - 1, LAY.title.y - 1, tAvail + 2, 13);
+        c.clip();
         c.drawImage(txShadow.canvas, drawX - txShadow.pad + 1, LAY.title.y + 1);
         if (splitAt > 0) {
           const partA = title.slice(0, splitAt);
@@ -1241,17 +1483,21 @@
         } else {
           c.drawImage(tx.canvas, drawX - tx.pad, LAY.title.y);
         }
+        c.restore();
         // subrayado de musgo y acento dorado del título
-        c.fillStyle = pal.moss;
-        c.fillRect(drawX - 2, LAY.title.underlineY, tx.w + 4, 1);
+        const ulW = Math.min(tAvail, tx.w + 4);
+        const ulX = tx.w > tAvail ? LAY.title.x0 : drawX - 2;
+        c.fillStyle = spOn ? '#1db954' : pal.moss;
+        c.fillRect(ulX, LAY.title.underlineY, ulW, 1);
         c.fillStyle = playing ? pal.accent : pal.mossHi;
-        const hiW = playing && !reduced ? Math.max(6, Math.round((tx.w + 4) * Math.max(0.18, prog))) : 6;
-        c.fillRect(drawX - 2, LAY.title.underlineY, hiW, 1);
+        const hiW = playing && !reduced ? Math.max(6, Math.round(ulW * Math.max(0.18, prog))) : 6;
+        c.fillRect(ulX, LAY.title.underlineY, hiW, 1);
 
         // ecualizador de 4 barras con tope dorado flotante al final de la fila superior
+        const eqX = spMod ? 154 : LAY.eq.x;
         const eqRest = [3, 6, 4, 8];
         for (let i = 0; i < 4; i++) {
-          const bx = LAY.eq.x + i * 4;
+          const bx = eqX + i * 4;
           const liveH = reduced || !playing ? 0 : Math.round(2 + bands[i] * (LAY.eq.maxH - 2));
           const baseH = playing && !reduced ? 2 : eqRest[i];
           const h = broken ? 2 : Math.min(LAY.eq.maxH, Math.max(baseH, liveH));
@@ -1270,18 +1516,27 @@
           }
         }
 
-        // fila inferior: play con anillo de estado, surco de progreso y volumen
-        const pcx = LAY.play.cx;
-        const pcy = LAY.play.cy;
+        // botón pixel-art de Spotify en la esquina superior derecha
+        if (spMod) {
+          drawSpotifyBadge(c, LAY.spotify.cx, LAY.spotify.cy, spOn, expHot('spotify'));
+        }
+
+        // fila inferior: play con anillo de estado (y anterior/siguiente si Spotify está activo), surco y volumen
+        const pcx = spOn ? LAY.spPlay.cx : LAY.play.cx;
+        const pcy = spOn ? LAY.spPlay.cy : LAY.play.cy;
         const sy = LAY.seek.y;
         const playHot = expHot('play');
-        drawRing(c, pcx, pcy, LAY.play.r, broken ? pal.groove : playHot ? pal.cream : playing ? pal.accent : pal.accentDim);
+        if (spOn) {
+          drawSkip(c, LAY.spPrev.cx, LAY.spPrev.cy, -1, expHot('prev') ? pal.cream : pal.dim);
+          drawSkip(c, LAY.spNext.cx, LAY.spNext.cy, 1, expHot('next') ? pal.cream : pal.dim);
+        }
+        drawRing(c, pcx, pcy, LAY.play.r, broken && !spOn ? pal.groove : playHot ? pal.cream : playing ? pal.accent : pal.accentDim);
         fillCircle(c, pcx, pcy, 5, pal.groove);
-        drawPlayPause(c, pcx, pcy, playing, playCol);
+        drawPlayPause(c, pcx, pcy, playing, spOn ? (playing ? pal.accent : pal.cream) : playCol);
 
         // surco de progreso: pista redondeada, relleno, muescas y tirador píldora
-        const sx0 = LAY.seek.x0;
-        const sx1 = LAY.seek.x1;
+        const sx0 = spOn ? LAY.spSeek.x0 : LAY.seek.x0;
+        const sx1 = spOn ? LAY.spSeek.x1 : LAY.seek.x1;
         const sw = sx1 - sx0 + 1;
         const progX = Math.round(sx0 + (sx1 - sx0) * prog);
         const seekHot = expHot('seek');
@@ -1361,7 +1616,13 @@
         let fw = 0;
         let fh = 0;
         if (expanded) {
-          const f = FOCUS[focusCtl];
+          const spOn = spConnected();
+          const f =
+            spOn && focusCtl === 'play'
+              ? { x: 20, y: 27, w: 19, h: 17 }
+              : spOn && focusCtl === 'seek'
+                ? { x: 51, y: 28, w: 88, h: 15 }
+                : FOCUS[focusCtl];
           if (f) {
             fx = f.x;
             fy = f.y;
@@ -1476,7 +1737,17 @@
       if (playing && !reduced) spin += dt * 2.3;
 
       /* progreso */
-      if (audio) {
+      if (spConnected()) {
+        const curSp = spMod.getState();
+        spState = curSp;
+        playing = !!curSp.playing;
+        fade = playing ? 1 : 0;
+        fadeTarget = fade;
+        if (!seeking && !dragging) {
+          curTime = curSp.position || 0;
+          duration = curSp.duration || 0;
+        }
+      } else if (audio) {
         if (!seeking && !dragging) {
           curTime = isFinite(audio.currentTime) ? audio.currentTime : 0;
         }
@@ -1546,9 +1817,14 @@
         level,
         react,
         titleVisible: expanded,
-        label: track.label,
+        label: spConnected() ? (spState.label || 'Spotify conectado') : track.label,
+        spotifyConnected: spConnected(),
       }),
       destroy() {
+        if (spUnsub) {
+          spUnsub();
+          spUnsub = null;
+        }
         savePrefs(true);
         if (audio) {
           try {
