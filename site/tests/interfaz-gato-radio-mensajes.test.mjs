@@ -80,7 +80,7 @@ describe('Gatito pixel-art, radio generativa y mensajes en vivo', () => {
     expect(r.level()).toBe(0);
   });
 
-  it('mensajes.js: notifica presencia una sola vez por sesión y omite red en still=1', async () => {
+  it('mensajes.js: notifica presencia vía GET /publish no-referrer una sola vez y omite red en still=1', async () => {
     const calls = [];
     const sess = new Map();
     const makeSandbox = () => {
@@ -93,7 +93,7 @@ describe('Gatito pixel-art, radio generativa y mensajes en vivo', () => {
         },
         localStorage: { getItem: () => null, setItem: () => {} },
         fetch: async (url, opts) => {
-          calls.push({ url: String(url), method: opts.method, body: opts.body });
+          calls.push({ url: String(url), mode: opts && opts.mode, ref: opts && opts.referrerPolicy });
           return { ok: true };
         },
       };
@@ -109,11 +109,12 @@ describe('Gatito pixel-art, radio generativa y mensajes en vivo', () => {
     const sbLive = makeSandbox();
     sbLive.REGALO.mensajes.init({ still: false });
     expect(calls.length).toBe(1);
-    expect(calls[0].url).toContain('mar-bosque-presencia-84f2a9');
+    expect(calls[0].url).toContain('mar-bosque-84f2a9/publish?');
+    expect(calls[0].ref).toBe('no-referrer');
 
     const ok = await sbLive.REGALO.mensajes.sendMessage('Te quiero bebe');
     expect(ok).toBe(true);
-    expect(calls[1].url).toContain('mar-bosque-cartas-84f2a9');
-    expect(calls[1].body).toBe('Te quiero bebe');
+    expect(calls[1].url).toContain('mar-bosque-84f2a9/publish?');
+    expect(calls[1].url).toContain('Te+quiero+bebe');
   });
 });

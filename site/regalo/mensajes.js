@@ -1,38 +1,39 @@
-/* Un bosque que florece contigo · presencia al celular y globos de mensaje en vivo.
-   Usa ntfy.sh (gratuito, sin servidor, app oficial en Android e iOS):
-   1) Al entrar Mariana a la página, envía un aviso silencioso a tu tema de
-      presencia para que te llegue notificación push al celular.
-   2) Escucha en tiempo real (SSE) tu tema de mensajes: cada mensaje aparece
-      como un globo blanco con letras negras a la izquierda; si mandas otro,
-      los anteriores bajan suavemente. Mariana puede darle ♥ y te avisa al cel. */
+/* Un bosque que florece contigo · presencia al celular y globos en vivo vía ntfy.
+   Un solo tema en la app ntfy de tu celular (mar-bosque-84f2a9):
+   - Cuando Mariana entra al bosque, te llega una notificación push al celular
+     (usando GET /publish sin Origin ni Referer para no ser bloqueado por CORS).
+   - Para escribirle, simplemente abre la app ntfy, entra al mismo tema
+     mar-bosque-84f2a9 y publica tu mensaje: aparece al instante como globo
+     blanco con letras negras a la izquierda de su pantalla.
+   - Si Mariana le da ♥ al globo, te llega aviso de vuelta a tu celular. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
 
   const DEFAULT_CONFIG = {
     server: 'https://ntfy.sh',
-    presenceTopic: 'mar-bosque-presencia-84f2a9',
-    messageTopic: 'mar-bosque-cartas-84f2a9',
+    /* Un solo tema para todo en la app ntfy de tu celular: */
+    topic: 'mar-bosque-84f2a9',
   };
 
-  const PRESENCE_SENT_KEY = 'regalo.presencia.enviada.v1';
-  const LAST_MSG_KEY = 'regalo.mensaje.ultimo.v1';
+  const PRESENCE_SENT_KEY = 'regalo.presencia.enviada.v2';
+  const LAST_MSG_KEY = 'regalo.mensaje.ultimo.v2';
   const MAX_BUBBLES = 4;
-  const BUBBLE_TTL_MS = 28000;
-  const PRESETS = [
-    'Te amo mucho bebe ♥',
-    'Animo estudiando, tu puedes ✨',
-    'Toma aguita y estira un poco 💧',
-  ];
+  const BUBBLE_TTL_MS = 30000;
+  const SYSTEM_TAG = 'bosque_sys';
 
   function readConfig() {
     const ext = window.REGALO_MENSAJES_CONFIG && typeof window.REGALO_MENSAJES_CONFIG === 'object'
       ? window.REGALO_MENSAJES_CONFIG
       : null;
+    const topic = String(
+      (ext && (ext.topic || ext.messageTopic || ext.presenceTopic)) || DEFAULT_CONFIG.topic
+    ).trim();
     return {
       server: String((ext && ext.server) || DEFAULT_CONFIG.server).replace(/\/+$/, ''),
-      presenceTopic: String((ext && ext.presenceTopic) || DEFAULT_CONFIG.presenceTopic).trim(),
-      messageTopic: String((ext && ext.messageTopic) || DEFAULT_CONFIG.messageTopic).trim(),
+      topic,
+      presenceTopic: topic,
+      messageTopic: topic,
     };
   }
 
@@ -53,6 +54,34 @@
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
     return hh + ':' + mm;
+  }
+
+  /* Publica a ntfy.sh vía GET /publish con referrerPolicy='no-referrer'
+     (no envía cabeceras Origin ni Referer, evitando el bloqueo 40399 de ntfy). */
+  function publishToPhone(title, message, tags) {
+    const cfg = readConfig();
+    if (!cfg.topic) return false;
+    const params = new URLSearchParams();
+    params.set('message', String(message || '').slice(0, 220));
+    if (title) params.set('title', String(title));
+    if (tags) params.set('tags', String(tags));
+    const url = cfg.server + '/' + encodeURIComponent(cfg.topic) + '/publish?' + params.toString();
+
+    if (typeof Image !== 'undefined') {
+      try {
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = url;
+        return true;
+      } catch (e) {
+        /* fallback a fetch */
+      }
+    }
+    if (typeof fetch === 'function') {
+      fetch(url, { mode: 'no-cors', referrerPolicy: 'no-referrer' }).catch(() => {});
+      return true;
+    }
+    return false;
   }
 
   function playSoftBell() {
@@ -95,17 +124,12 @@
   }
 
   function sendHeartReaction(msgText) {
-    const cfg = readConfig();
-    if (!cfg.presenceTopic || typeof fetch !== 'function') return;
     const snippet = String(msgText || '').slice(0, 60);
-    fetch(cfg.server + '/' + encodeURIComponent(cfg.presenceTopic), {
-      method: 'POST',
-      headers: {
-        Title: 'Mariana reacciono a tu mensaje',
-        Tags: 'heart',
-      },
-      body: 'Mariana le dio ♥ a: "' + snippet + '"',
-    }).catch(() => {});
+    publishToPhone(
+      'Mariana reacciono a tu mensaje',
+      'Mariana le dio ♥ a: "' + snippet + '"',
+      'heart,' + SYSTEM_TAG
+    );
   }
 
   function removeBubble(bubble, timerId) {
@@ -205,45 +229,43 @@
 
   function notifyPresence() {
     const cfg = readConfig();
-    if (!cfg.presenceTopic || typeof fetch !== 'function') return false;
+    if (!cfg.topic) return false;
     try {
       if (sessionStorage.getItem(PRESENCE_SENT_KEY)) return false;
       sessionStorage.setItem(PRESENCE_SENT_KEY, String(Date.now()));
     } catch (e) {
       /* continuar */
     }
-    fetch(cfg.server + '/' + encodeURIComponent(cfg.presenceTopic), {
-      method: 'POST',
-      headers: {
-        Title: 'Mariana esta en el bosque',
-        Tags: 'herb,sparkles',
-      },
-      body: 'Mariana acaba de abrir el bosque contigo. Escribele desde mar.qd.je/?enviar=1',
-    }).catch(() => {});
-    return true;
+    return publishToPhone(
+      'Mariana entro al bosque',
+      'Mariana acaba de abrir el bosque contigo. Escribele aqui mismo en ntfy!',
+      'herb,' + SYSTEM_TAG
+    );
   }
 
   async function sendMessage(text) {
-    const cfg = readConfig();
     const clean = String(text || '').trim().slice(0, 220);
-    if (!clean || !cfg.messageTopic || typeof fetch !== 'function') return false;
-    const res = await fetch(cfg.server + '/' + encodeURIComponent(cfg.messageTopic), {
-      method: 'POST',
-      body: clean,
-    });
-    return !!(res && res.ok);
+    if (!clean) return false;
+    return publishToPhone('', clean, '');
+  }
+
+  function isSystemEvent(data) {
+    if (!data) return true;
+    if (Array.isArray(data.tags) && data.tags.indexOf(SYSTEM_TAG) >= 0) return true;
+    return false;
   }
 
   function startListening(root) {
     const cfg = readConfig();
-    if (!cfg.messageTopic || typeof EventSource === 'undefined' || es) return;
+    if (!cfg.topic || typeof EventSource === 'undefined' || es) return;
     try {
-      es = new EventSource(cfg.server + '/' + encodeURIComponent(cfg.messageTopic) + '/sse?since=2h');
+      es = new EventSource(cfg.server + '/' + encodeURIComponent(cfg.topic) + '/sse?since=1h');
       es.onmessage = (ev) => {
         if (!ev || !ev.data) return;
         try {
           const data = JSON.parse(ev.data);
           if (!data || data.event !== 'message' || !data.message) return;
+          if (isSystemEvent(data)) return;
           if (data.id && data.id === lastMsgId) return;
           lastMsgId = data.id || String(Date.now());
           try {
@@ -261,108 +283,11 @@
     }
   }
 
-  function mountSenderPanel(root) {
-    if (typeof document === 'undefined') return;
-    const wrap = document.createElement('section');
-    wrap.className = 'bosque-enviar';
-    wrap.setAttribute('role', 'dialog');
-    wrap.setAttribute('aria-label', 'Enviar mensaje al bosque');
-
-    const card = document.createElement('form');
-    card.className = 'bosque-enviar__caja';
-
-    const title = document.createElement('h2');
-    title.className = 'bosque-enviar__titulo';
-    title.textContent = '♥ Enviar globo al bosque';
-
-    const chips = document.createElement('div');
-    chips.className = 'bosque-enviar__chips';
-
-    const input = document.createElement('textarea');
-    input.className = 'bosque-enviar__input';
-    input.rows = 3;
-    input.maxLength = 220;
-    input.placeholder = 'Escribe un mensaje lindo para Mariana...';
-
-    const status = document.createElement('p');
-    status.className = 'bosque-enviar__estado';
-
-    const row = document.createElement('div');
-    row.className = 'bosque-enviar__acciones';
-
-    const btn = document.createElement('button');
-    btn.type = 'submit';
-    btn.className = 'bosque-enviar__btn';
-    btn.textContent = 'Enviar ✨';
-
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'bosque-enviar__cerrar';
-    close.textContent = 'Cerrar';
-    close.addEventListener('click', () => wrap.remove());
-
-    async function dispatch(val) {
-      const clean = String(val || '').trim();
-      if (!clean) return;
-      btn.disabled = true;
-      status.textContent = 'Enviando...';
-      try {
-        const ok = await sendMessage(clean);
-        if (ok) {
-          input.value = '';
-          status.textContent = '¡Enviado al bosque! ♥';
-        } else {
-          status.textContent = 'No se pudo enviar, intenta otra vez.';
-        }
-      } catch (err) {
-        status.textContent = 'Sin conexión.';
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    for (let i = 0; i < PRESETS.length; i++) {
-      const preset = PRESETS[i];
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'bosque-enviar__chip';
-      chip.textContent = preset;
-      chip.addEventListener('click', () => dispatch(preset));
-      chips.appendChild(chip);
-    }
-
-    card.addEventListener('submit', (e) => {
-      e.preventDefault();
-      dispatch(input.value);
-    });
-
-    row.appendChild(close);
-    row.appendChild(btn);
-    card.appendChild(title);
-    card.appendChild(chips);
-    card.appendChild(input);
-    card.appendChild(status);
-    card.appendChild(row);
-    wrap.appendChild(card);
-    (root || document.body).appendChild(wrap);
-  }
-
   function init(opts) {
     if (initDone) return;
     initDone = true;
     const o = opts || {};
     if (o.still) return;
-    let isSender = false;
-    try {
-      const q = new URLSearchParams(location.search);
-      isSender = q.get('enviar') === '1';
-    } catch (e) {
-      isSender = false;
-    }
-    if (isSender) {
-      mountSenderPanel(o.root);
-      return;
-    }
     notifyPresence();
     startListening(o.root);
   }

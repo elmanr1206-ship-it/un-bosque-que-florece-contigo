@@ -29,6 +29,7 @@
   const TOKEN_KEY = 'regalo.spotify.token.v1';
   const PKCE_KEY = 'regalo.spotify.pkce.v1';
   const CONFIG_KEY = 'regalo.spotify.config.v1';
+  const SCOPE_VERSION = 2;
   const POLL_MS = 3000;
   const AUTH_URL = 'https://accounts.spotify.com/authorize';
   const TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -136,9 +137,11 @@
   let sdkLoaded = false;
   let sdkPlayer = null;
   let sdkDeviceId = null;
+  let sdkFailed = false;
   let initDone = false;
   let retryAfterUntil = 0;
   let pendingAutoPlay = false;
+  let pendingTimer = 0;
 
   const state = {
     configured: !!readConfig().clientId,
@@ -224,6 +227,7 @@
       access_token: data.access_token,
       refresh_token: data.refresh_token || '',
       expires_at: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000,
+      scopeVersion: SCOPE_VERSION,
     };
     saveToken(token);
     state.connected = true;
@@ -263,6 +267,7 @@
           access_token: data.access_token,
           refresh_token: data.refresh_token || token.refresh_token,
           expires_at: Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000,
+          scopeVersion: token.scopeVersion || 1,
         };
         saveToken(token);
         return token.access_token;
@@ -417,7 +422,12 @@
         });
         sdkPlayer.addListener('ready', ({ device_id }) => {
           sdkDeviceId = device_id || null;
+          sdkFailed = false;
           state.hasDevice = true;
+          if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            pendingTimer = 0;
+          }
           emit();
           if (pendingAutoPlay && sdkDeviceId) {
             pendingAutoPlay = false;
@@ -426,6 +436,22 @@
         });
         sdkPlayer.addListener('not_ready', () => {
           sdkDeviceId = null;
+          emit();
+        });
+        sdkPlayer.addListener('initialization_error', () => {
+          sdkFailed = true;
+          pendingAutoPlay = false;
+          state.error = 'Abre Spotify en tu cel o PC';
+          emit();
+        });
+        sdkPlayer.addListener('authentication_error', () => {
+          sdkFailed = true;
+          pendingAutoPlay = false;
+          state.error = 'Vuelve a conectar Spotify';
+          emit();
+        });
+        sdkPlayer.addListener('playback_error', () => {
+          state.error = 'Pulsa Play otra vez';
           emit();
         });
         sdkPlayer.addListener('player_state_changed', (st) => {
@@ -468,6 +494,12 @@
     const sc = document.createElement('script');
     sc.src = SDK_URL;
     sc.async = true;
+    sc.onerror = () => {
+      sdkFailed = true;
+      pendingAutoPlay = false;
+      state.error = 'Abre Spotify en tu cel o PC';
+      emit();
+    };
     document.head.appendChild(sc);
   }
 
@@ -639,10 +671,19 @@
 
   async function play() {
     if (!state.connected) return false;
+    // Necesario en Chrome/Safari para desbloquear audio del Web Playback SDK
+    if (sdkPlayer && typeof sdkPlayer.activateElement === 'function') {
+      try {
+        await sdkPlayer.activateElement();
+      } catch (e) {
+        /* nada */
+      }
+    }
     if (sdkPlayer && state.deviceId && state.deviceId === sdkDeviceId) {
       try {
         await sdkPlayer.resume();
         state.playing = true;
+        state.error = '';
         state.updatedAt = performance.now();
         emit();
         return true;
@@ -661,7 +702,17 @@
       return true;
     }
     if (res && (res.status === 404 || res.status === 403)) {
-      // 1) Si ya existe el reproductor del navegador, reproduce su música reciente aquí mismo
+      // 1) Intentar transferir a cualquier dispositivo disponible primero
+      const moved = await transferToBestDevice();
+      if (moved) {
+        state.playing = true;
+        state.error = '';
+        state.updatedAt = performance.now();
+        emit();
+        setTimeout(pollNow, 450);
+        return true;
+      }
+      // 2) Si el navegador está listo, reproducir canciones recientes/guardadas aquí
       const seeded = await playOnBrowserWithSeeds();
       if (seeded) {
         state.playing = true;
@@ -672,23 +723,27 @@
         setTimeout(pollNow, 450);
         return true;
       }
-      // 2) Si no, intenta transferir a cualquier dispositivo disponible
-      const moved = await transferToBestDevice();
-      if (moved) {
-        state.playing = true;
-        state.error = '';
-        state.updatedAt = performance.now();
-        emit();
-        setTimeout(pollNow, 450);
-        return true;
-      }
-      if (!sdkDeviceId) {
-        pendingAutoPlay = true;
-        state.error = 'Preparando reproductor...';
+      if (token && (!token.scopeVersion || token.scopeVersion < SCOPE_VERSION)) {
+        state.error = 'Reconecta Spotify (clic verde)';
         emit();
         return false;
       }
-      state.error = 'Abre Spotify o pon una canción';
+      if (!sdkDeviceId && !sdkFailed) {
+        pendingAutoPlay = true;
+        state.error = 'Conectando reproductor...';
+        emit();
+        if (pendingTimer) clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          pendingTimer = 0;
+          if (pendingAutoPlay && !sdkDeviceId) {
+            pendingAutoPlay = false;
+            state.error = 'Abre Spotify o usa la radio';
+            emit();
+          }
+        }, 5000);
+        return false;
+      }
+      state.error = 'Abre Spotify o usa la radio';
       emit();
     }
     return false;
