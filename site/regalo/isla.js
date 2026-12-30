@@ -1239,9 +1239,9 @@
     }
 
     function drawSpotifyBadge(c, cx, cy, connected, hot) {
-      const bg = connected ? '#1db954' : hot ? pal.mossHi : pal.barkHi;
-      const ring = hot ? pal.cream : connected ? '#69e596' : pal.barkLit;
-      const wave = connected ? '#0b1810' : pal.panel;
+      const bg = connected ? '#1ed760' : hot ? '#1ed760' : '#1db954';
+      const ring = hot ? pal.cream : connected ? '#a8f5c2' : '#0f5c2a';
+      const wave = '#09150d';
       drawRing(c, cx, cy, 5, ring);
       fillCircle(c, cx, cy, 4, bg);
       // tres ondas características en pixel-art
