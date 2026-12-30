@@ -1,7 +1,7 @@
-/* El claro · nota de papel accesible (T-20).
+/* El claro · nota de papel accesible.
    Se crea en DOM solo al abrirse (nada de texto en reposo): diálogo modal,
-   foco en el cierre, Escape, clic en el velo y devolución del foco. Sin
-   innerHTML y sin Math.random. */
+   trampa de foco con Tab, Escape, clic en el velo, botón opcional de acción
+   (p. ej. sello dorado «✦ Mar») y devolución limpia del foco. */
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
@@ -27,6 +27,8 @@
     let previo = null;
     let velo = null;
     let cerrarBtn = null;
+    let accionBtn = null;
+    let closeCb = null;
 
     function quitarTecla() {
       doc.removeEventListener('keydown', onKey);
@@ -37,26 +39,46 @@
       abierta = false;
       section.hidden = true;
       quitarTecla();
+      accionBtn = null;
       if (previo && typeof previo.focus === 'function') previo.focus();
       previo = null;
       return true;
     }
 
     function avisar() {
+      const cb = closeCb;
+      closeCb = null;
+      if (typeof cb === 'function') cb();
       if (typeof o.onClose === 'function') o.onClose();
     }
 
     function onKey(ev) {
-      if (!ev || ev.key !== 'Escape') return;
-      if (typeof ev.preventDefault === 'function') ev.preventDefault();
-      const estaba = abierta;
-      cerrar();
-      if (estaba) avisar();
+      if (!ev) return;
+      if (ev.key === 'Escape') {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        const estaba = abierta;
+        cerrar();
+        if (estaba) avisar();
+        return;
+      }
+      if (ev.key === 'Tab' && abierta && cerrarBtn && typeof cerrarBtn.focus === 'function') {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (accionBtn && typeof accionBtn.focus === 'function') {
+          if (doc.activeElement === cerrarBtn) accionBtn.focus();
+          else cerrarBtn.focus();
+        } else {
+          cerrarBtn.focus();
+        }
+      }
     }
 
     function abrir(payload) {
       const letras = (payload && payload.letras) || R.mundoLetras || null;
-      previo = doc.activeElement || null;
+      const accion = payload && payload.accion ? payload.accion : null;
+      closeCb = payload && typeof payload.onClose === 'function' ? payload.onClose : null;
+      if (!abierta) {
+        previo = doc.activeElement || null;
+      }
 
       if (velo && velo.parentNode) velo.parentNode.removeChild(velo);
       velo = doc.createElement('div');
@@ -70,6 +92,7 @@
 
       const papel = doc.createElement('div');
       papel.className = 'mundo-nota__papel';
+      if (payload && payload.especial) papel.classList.add('mundo-nota__papel--especial');
 
       const titulo = doc.createElement('h2');
       titulo.className = 'mundo-nota__titulo';
@@ -84,6 +107,22 @@
         p.className = 'mundo-nota__texto';
         p.textContent = parrafos[i];
         papel.appendChild(p);
+      }
+
+      accionBtn = null;
+      if (accion && accion.texto && typeof accion.onClick === 'function') {
+        const pie = doc.createElement('div');
+        pie.className = 'mundo-nota__pie';
+        accionBtn = doc.createElement('button');
+        accionBtn.className = 'mundo-nota__accion';
+        accionBtn.setAttribute('type', 'button');
+        accionBtn.textContent = String(accion.texto);
+        accionBtn.addEventListener('click', function (ev) {
+          if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+          accion.onClick();
+        });
+        pie.appendChild(accionBtn);
+        papel.appendChild(pie);
       }
 
       cerrarBtn = doc.createElement('button');
@@ -101,8 +140,10 @@
       velo.appendChild(papel);
       section.appendChild(velo);
       section.hidden = false;
-      abierta = true;
-      doc.addEventListener('keydown', onKey);
+      if (!abierta) {
+        abierta = true;
+        doc.addEventListener('keydown', onKey);
+      }
       if (typeof cerrarBtn.focus === 'function') cerrarBtn.focus();
       return api;
     }
@@ -111,6 +152,8 @@
       quitarTecla();
       abierta = false;
       previo = null;
+      accionBtn = null;
+      closeCb = null;
       if (section.parentNode) section.parentNode.removeChild(section);
     }
 

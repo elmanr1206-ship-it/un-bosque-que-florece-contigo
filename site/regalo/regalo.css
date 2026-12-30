@@ -49,106 +49,18 @@ canvas {
   background: #04070a;
 }
 
-.inicio[hidden],
-.cielo-apartado[hidden] {
-  display: none !important;
-}
-
-.inicio {
-  --luz-x: 36%;
-  --luz-y: 48%;
+/* Viñeta sutil en los bordes para dar profundidad atmosférica al claro. */
+.regalo::after {
+  content: '';
   position: fixed;
   inset: 0;
-  z-index: 90;
-  overflow: hidden;
-  background: #071017;
-  opacity: 1;
-  transition: opacity 1050ms cubic-bezier(0.22, 0.72, 0.18, 1);
-}
-
-.inicio__imagen {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-}
-
-.inicio__luz,
-.inicio__destello {
-  position: absolute;
-  left: var(--luz-x);
-  top: var(--luz-y);
-  width: clamp(190px, 29vmin, 460px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
+  z-index: 25;
   pointer-events: none;
+  background: radial-gradient(ellipse at 50% 48%, transparent 58%, rgba(2, 6, 12, 0.34) 100%);
 }
 
-.inicio__luz {
-  background: radial-gradient(circle, rgba(255, 204, 132, 0.28) 0, rgba(252, 172, 93, 0.13) 29%, rgba(235, 156, 91, 0.045) 54%, transparent 73%);
-  mix-blend-mode: screen;
-  animation: farol-respira 3.2s ease-in-out infinite;
-}
-
-.inicio__abrir {
-  position: absolute;
-  left: var(--luz-x);
-  top: var(--luz-y);
-  width: clamp(118px, 16vmin, 220px);
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.inicio__abrir:focus-visible {
-  outline: 2px dashed rgba(255, 223, 166, 0.9);
-  outline-offset: 5px;
-}
-
-.inicio__destello {
-  z-index: 2;
-  width: min(95vmax, 1300px);
-  background: radial-gradient(circle, rgba(255, 196, 121, 0.32) 0, rgba(246, 170, 100, 0.17) 20%, rgba(241, 157, 105, 0.055) 43%, transparent 68%);
-  opacity: 0;
-}
-
-.inicio--noche .inicio__luz {
-  background: radial-gradient(circle, rgba(255, 195, 119, 0.2) 0, rgba(234, 159, 91, 0.09) 30%, rgba(188, 126, 82, 0.035) 54%, transparent 73%);
-}
-
-.inicio--noche .inicio__destello {
-  background: radial-gradient(circle, rgba(247, 186, 109, 0.2) 0, rgba(211, 139, 82, 0.1) 20%, rgba(160, 101, 73, 0.035) 44%, transparent 68%);
-}
-
-.inicio--abriendo {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.inicio--abriendo .inicio__destello {
-  animation: destello-farol 1050ms ease-out both;
-}
-
-@keyframes farol-respira {
-  0%, 100% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.96); }
-  46% { opacity: 0.94; transform: translate(-50%, -50%) scale(1.045); }
-  59% { opacity: 0.77; transform: translate(-50%, -50%) scale(0.99); }
-  76% { opacity: 0.88; transform: translate(-50%, -50%) scale(1.02); }
-}
-
-@keyframes destello-farol {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.48); }
-  18% { opacity: 0.7; transform: translate(-50%, -50%) scale(0.9); }
-  43% { opacity: 0.34; transform: translate(-50%, -50%) scale(1.14); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.42); }
+.cielo-apartado[hidden] {
+  display: none !important;
 }
 
 .cielo-apartado {
@@ -159,7 +71,7 @@ canvas {
   background: #030918;
   opacity: 0;
   transition: opacity 720ms cubic-bezier(0.22, 0.72, 0.18, 1);
-  cursor: auto;
+  cursor: none;
 }
 
 .cielo-apartado--abierto {
@@ -186,21 +98,42 @@ canvas {
   animation: cielo-deriva 28s ease-in-out infinite alternate;
 }
 
+.cielo-apartado__lienzo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .cielo-apartado__cerrar {
   position: absolute;
   z-index: 2;
   top: max(20px, env(safe-area-inset-top, 0px));
   right: max(22px, env(safe-area-inset-right, 0px));
   min-width: 92px;
-  padding: 9px 13px;
+  padding: 9px 14px;
   border: 1px solid rgba(172, 199, 242, 0.48);
   border-radius: 2px;
-  background: rgba(5, 13, 31, 0.82);
-  color: #c9d9f4;
+  background: rgba(5, 13, 31, 0.78);
+  backdrop-filter: blur(4px);
+  color: #d6e4fa;
   font: 12px/1.2 'Departure Mono', ui-monospace, monospace;
   letter-spacing: 0.08em;
   cursor: none;
-  box-shadow: 0 0 20px rgba(72, 112, 190, 0.12);
+  box-shadow: 0 0 22px rgba(72, 112, 190, 0.16);
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, color 180ms ease;
+}
+
+.cielo-apartado__cerrar:hover {
+  background: rgba(14, 29, 62, 0.88);
+  border-color: rgba(214, 232, 255, 0.82);
+  color: #ffffff;
+  box-shadow: 0 0 28px rgba(130, 178, 255, 0.34);
 }
 
 .cielo-apartado__cerrar:focus-visible {
@@ -219,16 +152,11 @@ canvas {
 }
 
 @media (max-aspect-ratio: 1/1) and (max-width: 760px) {
-  .inicio { --luz-x: 50%; --luz-y: 48%; }
-  .inicio__imagen { object-position: 32% center; }
   .cielo-apartado__imagen { object-position: 58% center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .inicio,
   .cielo-apartado { transition: none; }
-  .inicio__luz,
-  .inicio__destello,
   .cielo-apartado__imagen,
   .cielo-apartado::after { animation: none; }
 }
@@ -395,7 +323,7 @@ canvas {
   align-items: center;
   justify-content: center;
   padding: 14px;
-  cursor: auto;
+  cursor: none;
 }
 
 .mundo-nota[hidden] {
@@ -419,14 +347,17 @@ canvas {
   overflow: hidden;
   max-height: min(80vh, 560px);
   padding: clamp(18px, 4vw, 32px) clamp(16px, 4vw, 34px) clamp(16px, 3vw, 24px);
-  background: #f6e8c6;
-  border: 2px solid #c9a86a;
-  box-shadow: 0 10px 30px rgba(2, 8, 14, 0.55), inset 0 0 0 2px #fdf6df;
+  background: linear-gradient(165deg, #fbf0d3 0%, #f5e5be 55%, #edd9aa 100%);
+  border: 2px solid #c6a15e;
+  box-shadow:
+    0 18px 44px rgba(2, 8, 16, 0.65),
+    0 0 32px rgba(255, 224, 152, 0.12),
+    inset 0 0 0 2px #fdf6df;
   color: #1b3f7a;
   font-size: clamp(11px, 2.7vw, 14px);
   line-height: 1.7;
   text-align: left;
-  animation: nota-entra 280ms ease-out;
+  animation: nota-entra 280ms cubic-bezier(0.22, 0.8, 0.28, 1);
 }
 
 .mundo-nota__titulo {
@@ -441,6 +372,55 @@ canvas {
 .mundo-nota__texto {
   margin: 0 0 10px;
   color: #1d3a63;
+}
+
+.mundo-nota__papel--especial {
+  border-color: #d4a64a;
+  box-shadow:
+    0 18px 46px rgba(2, 8, 16, 0.72),
+    0 0 38px rgba(255, 218, 122, 0.28),
+    inset 0 0 0 2px #fff9e6;
+}
+
+.mundo-nota__pie {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.mundo-nota__accion {
+  padding: 5px 12px;
+  border: 1px solid #b6842e;
+  background: linear-gradient(180deg, #fff8df 0%, #f5dfa6 100%);
+  color: #5c3a09;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: none;
+  box-shadow: 0 0 12px rgba(255, 210, 110, 0.35);
+  transition: background 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.mundo-nota__accion:hover,
+.mundo-nota__accion:focus-visible {
+  outline: none;
+  border-color: #8c5f14;
+  box-shadow: 0 0 18px rgba(255, 218, 120, 0.65);
+}
+
+.postal-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  pointer-events: none;
+  background: rgba(255, 246, 220, 0.42);
+  opacity: 0;
+  transition: opacity 420ms ease-out;
+}
+
+.postal-flash--on {
+  opacity: 1;
+  transition: none;
 }
 
 .mundo-nota__cerrar {
@@ -459,7 +439,14 @@ canvas {
   font-size: 10px;
   line-height: 26px;
   text-align: center;
-  cursor: pointer;
+  cursor: none;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.mundo-nota__cerrar:hover {
+  background: #fff9e8;
+  border-color: #1b3f7a;
+  box-shadow: 0 0 10px rgba(255, 214, 128, 0.45);
 }
 
 .mundo-nota__cerrar:focus-visible {
@@ -489,62 +476,7 @@ canvas {
 }
 
 
-/* T-22 · portales de luz: motas que llevan al farol y halo lunar sobre la foto. */
-.inicio::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, rgba(2, 8, 13, 0.38), transparent 20%, transparent 73%, rgba(2, 8, 13, 0.43)),
-    radial-gradient(ellipse at var(--luz-x) var(--luz-y), transparent 0 23%, rgba(3, 10, 15, 0.08) 52%, rgba(2, 7, 11, 0.5) 100%);
-}
-
-.inicio__anillo {
-  position: absolute;
-  z-index: 1;
-  left: var(--luz-x);
-  top: var(--luz-y);
-  width: clamp(76px, 10vmin, 152px);
-  aspect-ratio: 1;
-  border: 1px dashed rgba(255, 221, 157, 0.68);
-  border-radius: 50%;
-  box-shadow: 0 0 12px rgba(255, 211, 148, 0.12), 0 0 0 5px rgba(255, 207, 129, 0.035), inset 0 0 18px rgba(255, 200, 117, 0.06);
-  background: radial-gradient(circle, transparent 0 58%, rgba(255, 222, 163, 0.14) 59% 60%, transparent 62%);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  animation: anillo-farol 7.5s ease-in-out infinite;
-}
-
-.inicio__polvo {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(2px 2px at 31% 54%, rgba(255, 221, 158, 0.8) 40%, transparent 100%),
-    radial-gradient(2px 2px at 40% 42%, rgba(255, 234, 186, 0.72) 40%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 45% 56%, rgba(255, 205, 129, 0.75) 40%, transparent 100%),
-    radial-gradient(1px 1px at 27% 40%, rgba(255, 220, 164, 0.65) 40%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 38% 64%, rgba(255, 224, 165, 0.6) 40%, transparent 100%);
-  opacity: 0.7;
-  animation: polvo-farol 6s ease-in-out infinite alternate;
-}
-
-.inicio--noche .inicio__anillo { border-color: rgba(255, 208, 141, 0.18); }
-
-@keyframes anillo-farol {
-  0%, 100% { opacity: 0.38; scale: 0.94; }
-  48% { opacity: 0.78; scale: 1.035; }
-  65% { opacity: 0.48; scale: 0.985; }
-}
-
-@keyframes polvo-farol {
-  from { opacity: 0.35; background-position: 0 0; }
-  to { opacity: 0.8; background-position: 0 -8px; }
-}
-
+/* Halo lunar y arco sutil sobre el visor del cielo nocturno. */
 .cielo-apartado__halo {
   position: absolute;
   z-index: 1;
@@ -588,8 +520,6 @@ canvas {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .inicio__anillo,
-  .inicio__polvo,
   .cielo-apartado__halo,
   .cielo-apartado__arco { animation: none; }
 }

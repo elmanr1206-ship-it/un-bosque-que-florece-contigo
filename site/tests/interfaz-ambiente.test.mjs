@@ -185,4 +185,25 @@ describe('ambiente.js · paisaje sonoro sintetizado (T-15)', () => {
     // el grillo crea osciladores con su envolvente
     expect(rec.params.length).toBeGreaterThan(before);
   });
+
+  it('setMuted() silencia el maestro y stop() apaga el ambiente limpiamente', () => {
+    const { R, rec } = bootAmbiente({ volume: 0.8 });
+    R.ambiente.start();
+    const [masterGain] = rec.gains;
+    R.ambiente.update(0.1, SNAP_DRY);
+    expect(masterGain.gain.value).toBeCloseTo(0.4, 6);
+    expect(R.ambiente.isMuted()).toBe(false);
+
+    R.ambiente.setMuted(true);
+    expect(R.ambiente.isMuted()).toBe(true);
+    expect(masterGain.gain.value).toBeCloseTo(0, 6);
+    R.ambiente.update(0.1, SNAP_DRY);
+    expect(masterGain.gain.value).toBeCloseTo(0, 6);
+
+    R.ambiente.setMuted(false);
+    expect(masterGain.gain.value).toBeCloseTo(0.4, 6);
+
+    R.ambiente.stop();
+    expect(R.ambiente.active).toBe(false);
+  });
 });

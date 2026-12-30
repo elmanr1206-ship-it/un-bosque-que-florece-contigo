@@ -184,6 +184,18 @@
       '..####....',
       '..........',
     ],
+    postal: [
+      '..........',
+      '...####...',
+      '.########.',
+      '.#..oo..#.',
+      '.#.o..o.#.',
+      '.#.o..o.#.',
+      '.#..oo..#.',
+      '.########.',
+      '..........',
+      '..........',
+    ],
   };
 
   /* Elementos de la brújula, en orden de dibujo (columnas). */
@@ -202,6 +214,10 @@
     { kind: 'weather', key: 'niebla', col: 2, row: 3, value: 'niebla' },
     { kind: 'weather', key: 'rafaga', col: 2, row: 4, value: 'rafaga' },
   ];
+  /* Acción discreta de postal en la celda libre inferior izquierda (col 0, row 4);
+     se mantiene fuera de ITEMS para preservar los 13 estados del mundo. */
+  let POSTAL_ITEM = { kind: 'action', key: 'postal', col: 0, row: 4, value: 'postal' };
+  let hoverPostal = false;
   function clamp01(v) {
     return v < 0 ? 0 : v > 1 ? 1 : v;
   }
@@ -227,6 +243,7 @@
     HOT_X = PX - 24;
     HOT_Y = PY + PH + 26;
     ITEMS = ITEMS.map((it) => ({ ...it, cx: COLS[it.col], cy: ROWS[it.row], icon: ICONS[it.key] }));
+    POSTAL_ITEM = { ...POSTAL_ITEM, cx: COLS[0], cy: ROWS[4], icon: ICONS.postal };
   }
 
   function init(opts) {
@@ -238,6 +255,7 @@
     lastX = -999;
     lastY = -999;
     hoverIdx = -1;
+    hoverPostal = false;
     inRect = false;
     tapOpen = false;
     layout();
@@ -258,6 +276,12 @@
     }
     if (row > 4) return -1;
     return 8 + row;
+  }
+  function isPostalAt(x, y) {
+    const lx = x - (PX + 2);
+    const ly = y - (PY + 2);
+    if (lx < 0 || ly < 0) return false;
+    return Math.floor(lx / CELL) === 0 && Math.floor(ly / CELL) === 4;
   }
   function panelAt(x, y) {
     return x >= PX - 1 && x <= PX + PW + 1 && y >= PY - 1 && y <= PY + PH + 1;
@@ -286,9 +310,11 @@
     else alpha = clamp01(alpha - dt / 0.34);
 
     hoverIdx = -1;
+    hoverPostal = false;
     if (inside && alpha > 0.15) {
       const idx = itemAt(x, y);
       if (idx >= 0) hoverIdx = idx;
+      else if (isPostalAt(x, y)) hoverPostal = true;
     }
     void t;
     void snap;
@@ -328,6 +354,12 @@
       idle = 0;
       hoverIdx = -1;
       return { consumed: true, item: ITEMS[idx] };
+    }
+    if (isPostalAt(x, y)) {
+      if (touchLike) tapOpen = true;
+      idle = 0;
+      hoverPostal = false;
+      return { consumed: true, item: POSTAL_ITEM };
     }
     return { consumed: true, item: null };
   }
@@ -406,6 +438,32 @@
         }
       }
     }
+    // Acción discreta de postal (cámara pixel-art en col 0, row 4)
+    if (POSTAL_ITEM && POSTAL_ITEM.icon) {
+      const cx = POSTAL_ITEM.cx;
+      const cy = POSTAL_ITEM.cy;
+      if (hoverPostal) {
+        ctx.fillStyle = '#221a10';
+        ctx.fillRect(cx - 1, cy - 1, 12, 12);
+        ctx.fillStyle = '#ffcf73';
+        ctx.fillRect(cx - 1, cy - 1, 2, 1);
+        ctx.fillRect(cx + 9, cy - 1, 2, 1);
+        ctx.fillRect(cx - 1, cy + 10, 2, 1);
+        ctx.fillRect(cx + 9, cy + 10, 2, 1);
+      }
+      const main = hoverPostal ? '#fff7e2' : '#c6b99c';
+      const sec = hoverPostal ? '#ffd88a' : '#8f7f62';
+      const ic = POSTAL_ITEM.icon;
+      for (let r = 0; r < 10; r++) {
+        const row = ic[r];
+        for (let c = 0; c < 10; c++) {
+          const ch = row.charAt(c);
+          if (ch === '.') continue;
+          ctx.fillStyle = ch === 'o' ? sec : main;
+          ctx.fillRect(cx + c, cy + r, 1, 1);
+        }
+      }
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -414,9 +472,10 @@
       alpha,
       want,
       idle,
-      hover: hoverIdx >= 0 ? ITEMS[hoverIdx].key : null,
+      hover: hoverIdx >= 0 ? ITEMS[hoverIdx].key : hoverPostal ? 'postal' : null,
       rect: { x: PX, y: PY, w: PW, h: PH },
       items: ITEMS.map((it) => ({ kind: it.kind, key: it.key, value: it.value, x: it.cx, y: it.cy })),
+      postal: { kind: POSTAL_ITEM.kind, key: POSTAL_ITEM.key, value: POSTAL_ITEM.value, x: POSTAL_ITEM.cx, y: POSTAL_ITEM.cy },
     };
   }
 

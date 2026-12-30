@@ -143,4 +143,19 @@ describe('Brújula (interfaz): selección repetida y visibilidad', () => {
     expect(b.state().want).toBe(false);
     expect(b.state().alpha).toBe(0);
   });
+
+  it('expone la acción de postal en la celda libre sin alterar los 13 estados', () => {
+    const b = cargar();
+    b.init();
+    avanzar(b, 0.5, 315, 20);
+    const p = b.state().postal;
+    expect(p.key).toBe('postal');
+    expect(b.state().items.length).toBe(13);
+    avanzar(b, 0.2, p.x + 5, p.y + 5);
+    expect(b.state().hover).toBe('postal');
+    const r = b.pointerDown(p.x + 5, p.y + 5, 'mouse');
+    expect(r.consumed).toBe(true);
+    expect(r.item.kind).toBe('action');
+    expect(r.item.key).toBe('postal');
+  });
 });

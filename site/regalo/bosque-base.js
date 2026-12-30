@@ -4,7 +4,6 @@
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
-  const S = window.SOLAZ || {};
   const W = 384;
   const H = 216;
   const TAU = Math.PI * 2;
@@ -42,7 +41,7 @@
   function bay(x, y) {
     return (BAYER[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
   }
-  const noise2 = S.noise2 || function (x, y) {
+  const noise2 = function (x, y) {
     const xi = Math.floor(x);
     const yi = Math.floor(y);
     const xf = x - xi;
@@ -52,7 +51,7 @@
     const h = (a, b) => fract(Math.sin(a * 127.1 + b * 311.7) * 43758.5453);
     return lerp(lerp(h(xi, yi), h(xi + 1, yi), u), lerp(h(xi, yi + 1), h(xi + 1, yi + 1), u), v);
   };
-  const fbm2 = S.fbm2 || function (x, y, oct) {
+  const fbm2 = function (x, y, oct) {
     let s = 0;
     let a = 0.5;
     let f = 1;

@@ -700,4 +700,25 @@ describe('vida · animación perceptible', () => {
     const b = render(vida, 9, s);
     expect(JSON.stringify(b)).toBe(JSON.stringify(a));
   });
+
+  it('morpho se posa sobre el cursor quieto ≥3 s y las flores plantadas maduran con el tiempo', () => {
+    const vida = boot();
+    const s = snap({ weights: { seca: 0, brisa: 1, lluvia: 0, remanso: 0 } });
+    // Plantar una flor en la pradera despejada
+    vida.pointerDown(310, 160);
+    expect(vida.state().planted.length).toBe(1);
+    expect(vida.state().planted[0].maturity).toBe(0);
+
+    // Mantener el cursor quieto en el claro durante ~9 s para atraer a la mariposa
+    vida.pointerMove(140, 140);
+    for (let i = 0; i < 95; i++) vida.update(0.1, (i + 1) * 0.1, s, 0);
+    expect(vida.state().morpho.onCursor).toBe(true);
+    expect(vida.state().morpho.mode).toBe('rest');
+    expect(vida.state().planted[0].maturity).toBeGreaterThan(0.2);
+
+    // Al mover el cursor, la mariposa despega
+    vida.pointerMove(260, 150);
+    vida.update(0.1, 10.0, s, 0);
+    expect(vida.state().morpho.onCursor).toBe(false);
+  });
 });

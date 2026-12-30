@@ -5,7 +5,6 @@
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
-  const S = window.SOLAZ || {};
   const W = 384;
   const H = 216;
   const FPS = 24;
@@ -90,7 +89,6 @@
       bias: q.get('sesgo'),
       dayMinutes: dia != null && dia > 0.05 ? dia : DAY_MIN,
       still: still,
-      intro: flag('intro', !still && q.get('hora') == null),
       pinned: flag('pinned', false),
       reduced: flag('reduced', reduceMQ),
       fs: flag('fs', true),
@@ -104,12 +102,11 @@
   }
 
   function boot() {
-    if (!R.paletas || !R.mundo || !R.vida || !R.brujula || !R.isla || !R.bosque || !S.ctx2d) return;
+    if (!R.paletas || !R.mundo || !R.vida || !R.brujula || !R.isla || !R.bosque) return;
     const cfg = readParams();
 
     /* ---------- DOM ---------- */
     const screenCv = document.getElementById('bosque');
-    const introRoot = document.getElementById('inicio');
     const velo = document.getElementById('velo');
     const islaRoot = document.getElementById('isla');
     const motaCv = document.getElementById('mota');
@@ -128,6 +125,7 @@
     if (fondoImg) {
       fondoImg.addEventListener('load', () => {
         fondoListo = fondoDisponible();
+        if (fondoListo) layout();
       }, { once: true });
       fondoListo = fondoDisponible();
     }
@@ -223,6 +221,13 @@
           root: document.getElementById('regalo'),
           fondo: fondoImg,
           reduced: cfg.reduced,
+          onFirstNote: () => {
+            // Al abrir la primera carta de la visita, suena «So Fine» con fundido suave
+            if (islaApi && typeof islaApi.play === 'function') {
+              const st = typeof islaApi.status === 'function' ? islaApi.status() : null;
+              if (!st || !st.playing) islaApi.play();
+            }
+          },
         });
       } catch (e) {
         mundoVivo = null;
@@ -378,9 +383,6 @@
       }
       if (inside) R.vida.pointerMove(pointer.x, pointer.y);
       else R.vida.pointerLeave();
-      // La portada pausa el bucle hasta entrar. Mantiene visible la mota
-      // personalizada al mover el puntero mientras ese bucle está detenido.
-      if (!running) drawMota();
     }
 
     function leavePointer() {
@@ -411,21 +413,66 @@
       }
     }
 
-    /* ---------- brújula: fijar hora, época o clima ---------- */
+    /* ---------- postal descargable del instante ---------- */
+    function capturarPostal(download) {
+      if (!R.postal || typeof R.postal.capture !== 'function') return null;
+      const snapVista = Object.assign({}, lastSnap, { night: nocheVista, hour: horaVista });
+      return R.postal.capture({
+        root: document.getElementById('regalo'),
+        reduced: cfg.reduced,
+        download: download !== false,
+        fondoListo,
+        fondoImg,
+        fondoNocheListo,
+        fondoNocheImg,
+        nocheVista,
+        luzVista,
+        bgCanvas,
+        virt: lastVirt,
+        snapVista,
+        built,
+        mundoVivo,
+        t,
+        react: islaApi ? islaApi.react() : 0,
+      });
+    }
+
+    /* ---------- brújula: fijar hora, época, clima o postal ---------- */
     function pick(item) {
       if (!item) return;
       if (item.kind === 'hour') mundo.setHour(item.value);
       else if (item.kind === 'epoch') mundo.setEpoch(item.value);
       else if (item.kind === 'weather') mundo.setWeather(item.value);
+      else if (item.kind === 'action' && item.key === 'postal') capturarPostal(true);
     }
 
-    window.addEventListener('pointermove', updatePointer, { passive: true });
-    window.addEventListener('pointerdown', (e) => {
+    function toggleFullscreen() {
+      try {
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          const exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) {
+            const pr = exit.call(document);
+            if (pr && pr.catch) pr.catch(() => {});
+          }
+          return;
+        }
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+          const pr = req.call(el);
+          if (pr && pr.catch) pr.catch(() => {});
+        }
+      } catch (e) {
+        /* sin pantalla completa */
+      }
+    }
+
+    function onPointerDown(e) {
       firstGesture();
       updatePointer(e);
       if (e.target && e.target.closest && e.target.closest('#isla')) return;
       if (e.target && e.target.closest && e.target.closest('.mundo-nota')) return;
-      if (e.target && e.target.closest && (e.target.closest('#inicio') || e.target.closest('#cielo-apartado'))) return;
+      if (e.target && e.target.closest && e.target.closest('#cielo-apartado')) return;
       if (!pointer.inside) return;
       // T-21: el cielo y las constelaciones abren su apartado solo de noche.
       if (portalApi && nocheVista > 0.22 && pointer.x > 245 && pointer.x < 313 && pointer.y >= 1 && pointer.y < 104) {
@@ -433,7 +480,7 @@
         if (e.cancelable) e.preventDefault();
         return;
       }
-      // T-20: piedra, cofre y picnic abren su nota y consumen el gesto
+      // T-20: piedra, cofre, picnic, barquito y botella abren su nota y consumen el gesto
       if (mundoVivo && mundoVivo.pointerDown(pointer.x, pointer.y, pointer.type)) {
         if (e.cancelable) e.preventDefault();
         return;
@@ -445,15 +492,73 @@
         return;
       }
       R.vida.pointerDown(pointer.x, pointer.y);
-    });
-    window.addEventListener('pointerup', (e) => {
+    }
+
+    function onPointerUp(e) {
       if (e.pointerType === 'touch') leavePointer();
-    });
+    }
+
+    function onKeyDown(e) {
+      if (!e || e.metaKey || e.ctrlKey || e.altKey) return;
+      const modalOpen =
+        (portalApi && portalApi.state().cielo) ||
+        (mundoVivo && mundoVivo.state().nota);
+      if (modalOpen) return;
+      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+      const interactive = tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'A';
+      if (e.key === ' ' && !interactive && islaApi && typeof islaApi.toggle === 'function') {
+        firstGesture();
+        islaApi.toggle();
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      if (interactive) return;
+      if (e.key === 'f' || e.key === 'F') {
+        toggleFullscreen();
+      } else if (e.key === 'p' || e.key === 'P') {
+        capturarPostal(true);
+      } else if (e.key === 'm' || e.key === 'M') {
+        if (R.ambiente && typeof R.ambiente.setMuted === 'function') {
+          R.ambiente.setMuted(!R.ambiente.isMuted());
+        }
+      } else if (e.key === '1') {
+        mundo.setHour(6.5);
+      } else if (e.key === '2') {
+        mundo.setHour(14.5);
+      } else if (e.key === '3') {
+        mundo.setHour(18.5);
+      } else if (e.key === '4') {
+        mundo.setHour(22.5);
+      }
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) {
+        last = 0;
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        if (R.ambiente && typeof R.ambiente.pause === 'function') R.ambiente.pause();
+      } else {
+        last = 0;
+        if (running && !raf) raf = requestAnimationFrame(loop);
+        if (R.ambiente && typeof R.ambiente.resume === 'function') R.ambiente.resume();
+      }
+    }
+
+    window.addEventListener('pointermove', updatePointer, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', leavePointer);
     document.documentElement.addEventListener('pointerleave', leavePointer);
     window.addEventListener('blur', leavePointer);
     window.addEventListener('resize', layout);
     window.addEventListener('orientationchange', layout);
+    window.addEventListener('keydown', onKeyDown);
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     /* ---------- estado de fondo y transiciones dither ---------- */
     const snap0 = mundo.snapshot();
@@ -647,15 +752,15 @@
           active = trans.to;
           trans = null;
           virt = active;
-          R.paletas.composite(bctx, active, null, 1);
+          if (!fondoListo) R.paletas.composite(bctx, active, null, 1);
         } else {
           const p = easeTrans(trans.t / trans.dur);
           virt = R.paletas.blendStates(trans.from, trans.to, p);
-          R.paletas.composite(bctx, trans.from, trans.to, p);
+          if (!fondoListo) R.paletas.composite(bctx, trans.from, trans.to, p);
         }
       } else {
         virt = active;
-        R.paletas.composite(bctx, active, null, 1);
+        if (!fondoListo) R.paletas.composite(bctx, active, null, 1);
       }
       lastVirt = virt;
 
@@ -729,7 +834,14 @@
       // constelaciones; el dibujo procedural queda sólo como respaldo (si no
       // cargó) y sigue la noche visible.
       const fotoNochePeso = fondoNocheListo ? 1 : 0;
-      if (mundoVivo) mundoVivo.update(dtReal, t, snapVista, pointer, cfg, fotoNochePeso);
+      const musicInfo = islaApi
+        ? {
+            playing: !!(islaApi.status && islaApi.status().playing),
+            level: lvl,
+            react: typeof islaApi.react === 'function' ? islaApi.react() : 0,
+          }
+        : null;
+      if (mundoVivo) mundoVivo.update(dtReal, t, snapVista, pointer, cfg, fotoNochePeso, musicInfo);
 
       // fotograma lógico 384×216
       const t0 = performance.now();
@@ -809,9 +921,7 @@
     /* ---------- arranque ---------- */
     layout();
     if (!cfg.fade && velo) velo.style.display = 'none';
-    const introVisible = !!(cfg.intro && introRoot);
-    if (introRoot) introRoot.hidden = !introVisible;
-    if (!introVisible) startLoop();
+    startLoop();
 
     function pickArg(a, b) {
       if (typeof a === 'string') return pick({ kind: a, value: b });
@@ -828,6 +938,7 @@
       mundoVivo: mundoVivo,
       isla: islaApi,
       portal: null,
+      postal: capturarPostal,
       pick: pickArg,
       layout,
       start: startLoop,
@@ -898,6 +1009,23 @@
       stop() {
         running = false;
         cancelAnimationFrame(raf);
+        if (typeof window.removeEventListener === 'function') {
+          window.removeEventListener('pointermove', updatePointer);
+          window.removeEventListener('pointerdown', onPointerDown);
+          window.removeEventListener('pointerup', onPointerUp);
+          window.removeEventListener('pointercancel', leavePointer);
+          window.removeEventListener('blur', leavePointer);
+          window.removeEventListener('resize', layout);
+          window.removeEventListener('orientationchange', layout);
+          window.removeEventListener('keydown', onKeyDown);
+        }
+        if (document.documentElement && typeof document.documentElement.removeEventListener === 'function') {
+          document.documentElement.removeEventListener('pointerleave', leavePointer);
+        }
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+        }
+        if (R.ambiente && typeof R.ambiente.stop === 'function') R.ambiente.stop();
         if (islaApi) islaApi.destroy();
         if (portalApi) portalApi.destroy();
       },
@@ -905,10 +1033,7 @@
     if (R.portal && typeof R.portal.init === 'function') {
       portalApi = R.portal.init({
         root: document.getElementById('regalo'),
-        intro: introVisible,
         reduced: cfg.reduced,
-        isNight: () => nocheVista > 0.32,
-        onStart: startLoop,
       });
       R.app.portal = portalApi;
     }

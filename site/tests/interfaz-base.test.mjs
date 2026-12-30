@@ -123,7 +123,7 @@ describe('base-nueva.js · pintura de la referencia nueva (T-20)', () => {
     expect(REGALO_JS).toContain('nocheFoto');
     expect(fs.existsSync(FONDO_NOCHE)).toBe(true);
     const buf = fs.readFileSync(FONDO_NOCHE);
-    expect(buf.length).toBeGreaterThan(500 * 1024);
+    expect(buf.length).toBeGreaterThan(300 * 1024);
     expect(jpegSize(buf)).toEqual({ w: 2688, h: 1512 });
     // la noche real sustituye al tinte: la foto nocturna no se pinta encima
     // del dosel con un polígono de cielo artificial

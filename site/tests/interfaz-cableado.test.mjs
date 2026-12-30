@@ -9,10 +9,9 @@ const HTML = fs.readFileSync(path.join(REGALO, 'index.html'), 'utf8');
 const CSS = fs.readFileSync(path.join(REGALO, 'regalo.css'), 'utf8');
 
 describe('Cableado de regalo (interfaz)', () => {
-  it('index.html carga los scripts en el orden esperado', () => {
+  it('index.html carga los scripts en el orden esperado y sin dependencia de SOLAZ', () => {
     const srcs = [...HTML.matchAll(/<script\s+[^>]*src="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
     expect(srcs).toEqual([
-      '../propuestas/engine.js',
       'bosque-base.js',
       'base-nueva.js',
       'paletas.js',
@@ -27,22 +26,27 @@ describe('Cableado de regalo (interfaz)', () => {
       'mundo-hd.js',
       'luz.js',
       'portal.js',
+      'postal.js',
       'regalo.js',
     ]);
-    // vida-anclas.js debe ir antes de vida.js (REQ-02)
+    // vida-anclas.js debe ir antes de vida.js
     expect(srcs.indexOf('vida-anclas.js')).toBeLessThan(srcs.indexOf('vida.js'));
     expect(srcs.indexOf('bosque-base.js')).toBeLessThan(srcs.indexOf('paletas.js'));
-    expect(srcs.indexOf('engine.js')).toBeLessThan(srcs.indexOf('bosque-base.js'));
-    // T-15: el ambiente sonoro se cablea antes del bucle principal
+    // ambiente, luz, portal y postal se cablean antes del bucle principal
     expect(srcs.indexOf('ambiente.js')).toBeLessThan(srcs.indexOf('regalo.js'));
-    // T-20: la luz natural por hora se cablea antes del bucle principal
     expect(srcs.indexOf('luz.js')).toBeLessThan(srcs.indexOf('regalo.js'));
     expect(srcs.indexOf('portal.js')).toBeLessThan(srcs.indexOf('regalo.js'));
+    expect(srcs.indexOf('postal.js')).toBeLessThan(srcs.indexOf('regalo.js'));
+    expect(HTML).not.toContain('propuestas/engine.js');
   });
 
-  it('index.html no tiene texto visible en el cuerpo y declara viewport', () => {
+  it('index.html no tiene texto visible en reposo, declara viewport, favicon y precargas', () => {
     expect(HTML).toMatch(/<html\s+lang="es">/);
     expect(HTML).toMatch(/<meta\s+name="viewport"[^>]*width=device-width/);
+    expect(HTML).toContain('href="./favicon.svg"');
+    expect(HTML).toContain('rel="preload" as="image" href="fondo-nuevo.jpg"');
+    expect(HTML).not.toContain('id="inicio"');
+    expect(HTML).not.toContain('portada.jpg');
     const body = /<body>([\s\S]*)<\/body>/.exec(HTML);
     expect(body).toBeTruthy();
     const visibleText = body[1]
@@ -54,13 +58,13 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(HTML).toMatch(/<link\s+rel="stylesheet"\s+href="regalo\.css"/);
   });
 
-  it('regalo.css anula el outline nativo y mantiene el foco como horquillas de canvas', () => {
+  it('regalo.css anula el outline nativo en la isla y mantiene el foco accesible en el visor', () => {
     expect(CSS).toMatch(/\.isla__btn:focus-visible[\s\S]*?\.isla__range:focus-visible\s*\{[^}]*outline:\s*none;/);
     const outlines = [...CSS.matchAll(/outline\s*:\s*([^;]+);/g)].map((m) => m[1].trim());
     expect(outlines.length).toBeGreaterThan(0);
     expect(CSS).toMatch(/\.isla__btn:focus-visible[\s\S]*?outline:\s*none;/);
-    expect(CSS).toContain('.inicio__abrir:focus-visible');
     expect(CSS).toContain('.cielo-apartado__cerrar:focus-visible');
+    expect(CSS).not.toContain('.inicio__');
     expect(CSS).toMatch(/\.isla__sr-only\s*\{/);
     expect(CSS).toMatch(/\.isla__btn\[hidden\],\s*\.isla__range\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
   });
@@ -73,7 +77,7 @@ describe('Cableado de regalo (interfaz)', () => {
     expect(CSS).toMatch(/\.isla__hit\s*\{[^}]*pointer-events:\s*auto;/);
   });
 
-  it('T-20: la nota del claro tiene papel centrado, cierre accesible y sin scroll', () => {
+  it('la nota del claro tiene papel centrado, cierre accesible y sin scroll', () => {
     expect(CSS).toContain('.mundo-nota');
     expect(CSS).toMatch(/\.mundo-nota\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
     expect(CSS).toMatch(/\.mundo-nota__velo\s*\{[^}]*display:\s*flex;/);

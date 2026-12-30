@@ -426,28 +426,32 @@ describe('mundo-hd.js · secretos del claro', () => {
     expect(api.pointerDown(300, 60, 'mouse')).toBe(false);
   });
 
-  it('el barquito y la botella solo brillan con el cursor (still intacto)', () => {
+  it('el barquito y la botella solo emiten luz suave al hover (sin círculos ni cambios en still)', () => {
     const R = boot(['mundo-hd.js']).REGALO;
     const api = R.mundoVivo.init({ root: null, fondo: {}, reduced: false });
     const snap = { night: 0, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+    const tieneLuz = (ctx, rgb) => ctx.stops.some((s) => s.startsWith('rgba(' + rgb + ','));
 
     api.update(0.02, 4.2, snap, { x: 5, y: 5, inside: true }, { still: true });
     const reposo = makeCtx();
     api.drawAire(reposo, 4.2, snap, null, 1440, 810);
-    expect(alfaDe(reposo.strokes, '255, 231, 190')).toBeNaN();
-    expect(alfaDe(reposo.strokes, '198, 232, 255')).toBeNaN();
+    expect(tieneLuz(reposo, '255, 231, 190')).toBe(false);
+    expect(tieneLuz(reposo, '198, 232, 255')).toBe(false);
 
     api.update(0.02, 4.2, snap, { x: 161, y: 196, inside: true }, { still: true });
     expect(api.state().hoverBote).toBe(true);
     const cerca = makeCtx();
     api.drawAire(cerca, 4.2, snap, null, 1440, 810);
-    expect(alfaDe(cerca.strokes, '255, 231, 190')).toBeGreaterThan(0);
+    expect(tieneLuz(cerca, '255, 231, 190')).toBe(true);
+    // Sin círculos/contornos: no debe haber strokes del barquito
+    expect(alfaDe(cerca.strokes, '255, 231, 190')).toBeNaN();
 
     api.update(0.02, 4.2, snap, { x: 203, y: 187, inside: true }, { still: true });
     expect(api.state().hoverBotella).toBe(true);
     const botella = makeCtx();
     api.drawAire(botella, 4.2, snap, null, 1440, 810);
-    expect(alfaDe(botella.strokes, '198, 232, 255')).toBeGreaterThan(0);
+    expect(tieneLuz(botella, '198, 232, 255')).toBe(true);
+    expect(alfaDe(botella.strokes, '198, 232, 255')).toBeNaN();
   });
 
   it('el campo de girasoles no tiñe el still y se enciende con el cursor', () => {
@@ -465,5 +469,84 @@ describe('mundo-hd.js · secretos del claro', () => {
     const cerca = makeCtx();
     api.drawAire(cerca, 4.2, snap, null, 1440, 810);
     expect(tieneCampo(cerca)).toBe(true);
+  });
+
+  it('el cofre y el picnic reaccionan al hover y la nota atrapa el foco con Tab', () => {
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js', 'mundo-hd.js'], { document: doc }).REGALO;
+    const api = R.mundoVivo.init({ root, fondo: {}, reduced: false });
+    const snap = { night: 0, rain: 0, fog: 0, wind: 1, epoch: 'brisa' };
+
+    api.update(0.02, 4.2, snap, { x: 130, y: 156, inside: true }, { still: true });
+    expect(api.state().hoverCofre).toBe(true);
+    expect(api.state().hoverPicnic).toBe(false);
+
+    api.update(0.02, 4.2, snap, { x: 84, y: 141, inside: true }, { still: true });
+    expect(api.state().hoverPicnic).toBe(true);
+
+    expect(api.pointerDown(130, 156, 'mouse')).toBe(true);
+    expect(api.state().nota).toBe(true);
+    const btn = findClass(root, 'mundo-nota__cerrar');
+    let prevented = false;
+    for (const fn of [...(doc.listeners.keydown || [])]) {
+      fn({ key: 'Tab', preventDefault() { prevented = true; } });
+    }
+    expect(prevented).toBe(true);
+    expect(doc.activeElement).toBe(btn);
+  });
+
+  it('dispara la música al abrir la 1.ª carta, revela «Mar» tras las 5 y abre el Arcón secreto', () => {
+    const doc = makeDoc();
+    const root = makeElement(doc, 'main');
+    const R = boot(['mundo-letras.js', 'mundo-nota.js', 'mundo-hd.js'], { document: doc }).REGALO;
+    let firstCount = 0;
+    const api = R.mundoVivo.init({
+      root,
+      fondo: {},
+      reduced: false,
+      onFirstNote: () => { firstCount++; },
+    });
+    const cerrarNota = () => {
+      const btn = findClass(root, 'mundo-nota__cerrar');
+      for (const fn of [...(btn.listeners.click || [])]) fn({ preventDefault() {} });
+    };
+
+    // 1.ª carta (piedra) → suena la canción exactamente una vez
+    expect(api.pointerDown(70, 179, 'mouse')).toBe(true);
+    expect(firstCount).toBe(1);
+    expect(api.state().llavePaso).toBe(1);
+    cerrarNota();
+
+    // Llave secreta del Arcón: piedra → farol → cofre
+    expect(api.pointerDown(222.5, 111, 'mouse')).toBe(true);
+    expect(api.state().llavePaso).toBe(2);
+    expect(api.pointerDown(130, 156, 'mouse')).toBe(true);
+    expect(api.state().arconSecretoVisto).toBe(true);
+    expect(textOf(findClass(root, 'mundo-nota'))).toContain(R.mundoLetras.arconFuturo.titulo);
+    expect(firstCount).toBe(1);
+    cerrarNota();
+
+    // Completar las 5 cartas base (cofre normal, picnic, bote, botella)
+    for (const [x, y] of [[130, 156], [84, 141], [161, 196], [203, 187]]) {
+      expect(api.pointerDown(x, y, 'mouse')).toBe(true);
+      cerrarNota();
+    }
+    expect(api.state().todasLeidas).toBe(true);
+    expect(api.state().celebracionMar).toBeGreaterThan(0);
+
+    // Tocar la estrella dorada sobre la piedra abre la 6.ª carta «Mar»
+    expect(api.pointerDown(70, 160, 'mouse')).toBe(true);
+    expect(textOf(findClass(root, 'mundo-nota'))).toContain(R.mundoLetras.mar.titulo);
+    cerrarNota();
+
+    // Tocar agua cerca del barquito lo mece sin consumir el clic
+    expect(api.pointerDown(185, 196, 'mouse')).toBe(false);
+    expect(api.state().mecidoBote).toBeGreaterThan(0);
+
+    // Lluvia seguida de despejado de día activa el arcoíris
+    api.update(2.0, 10, { night: 0, rain: 0.9, fog: 0, wind: 1, epoch: 'lluvia' }, null, {});
+    api.update(0.5, 12, { night: 0, rain: 0.05, fog: 0, wind: 1, epoch: 'brisa' }, null, {});
+    expect(api.state().arcoiris).toBeGreaterThan(0);
   });
 });

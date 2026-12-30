@@ -26,7 +26,7 @@
       title: 'So Fine',
       artist: 'Mint Condition',
       label: 'So Fine · Mint Condition',
-      src: '../audio/so-fine.mp3',
+      src: 'audio/so-fine.mp3',
       available: true,
     },
   ];
@@ -148,6 +148,9 @@
     let level = 0;
     let react = 0;
     const bands = [0, 0, 0, 0];
+    const peaks = [0, 0, 0, 0];
+    const peakHold = [0, 0, 0, 0];
+    let armAngle = 0; // brazo del tocadiscos (0 = reposo, 1 = sobre el vinilo)
     let textCache = new Map();
     let fontsCleared = false;
 
@@ -733,40 +736,151 @@
        ensureAudio() se invoca en el primer gesto de reproducción (doPlay). */
     applyMode();
 
-    /* ---------- texto 1-bit en caché ---------- */
+    /* ---------- fuente pixel-art 1-bit hecha a mano (4×6 / 5×6) ----------
+       Dibuja cada carácter píxel a píxel sin depender del suavizado del
+       navegador ni de la carga de fuentes externas: siempre nítida y legible. */
+    const GLYPHS = {
+      ' ': ['..', '..', '..', '..', '..', '..'],
+      '·': ['..', '..', '.#', '.#', '..', '..'],
+      '.': ['..', '..', '..', '..', '..', '.#'],
+      ':': ['..', '.#', '..', '..', '.#', '..'],
+      '-': ['...', '...', '###', '...', '...', '...'],
+      '/': ['..#', '..#', '.#.', '.#.', '#..', '#..'],
+      '0': ['.##.', '#..#', '#..#', '#..#', '#..#', '.##.'],
+      '1': ['.#.', '##.', '.#.', '.#.', '.#.', '###'],
+      '2': ['.##.', '#..#', '..#.', '.#..', '#...', '####'],
+      '3': ['###.', '...#', '.##.', '...#', '...#', '###.'],
+      '4': ['#..#', '#..#', '####', '...#', '...#', '...#'],
+      '5': ['####', '#...', '###.', '...#', '...#', '###.'],
+      '6': ['.##.', '#...', '###.', '#..#', '#..#', '.##.'],
+      '7': ['####', '...#', '..#.', '.#..', '.#..', '.#..'],
+      '8': ['.##.', '#..#', '.##.', '#..#', '#..#', '.##.'],
+      '9': ['.##.', '#..#', '.###', '...#', '..#.', '##..'],
+      A: ['.##.', '#..#', '####', '#..#', '#..#', '#..#'],
+      B: ['###.', '#..#', '###.', '#..#', '#..#', '###.'],
+      C: ['.###', '#...', '#...', '#...', '#...', '.###'],
+      D: ['###.', '#..#', '#..#', '#..#', '#..#', '###.'],
+      E: ['####', '#...', '###.', '#...', '#...', '####'],
+      F: ['####', '#...', '###.', '#...', '#...', '#...'],
+      G: ['.###', '#...', '#.##', '#..#', '#..#', '.###'],
+      H: ['#..#', '#..#', '####', '#..#', '#..#', '#..#'],
+      I: ['###', '.#.', '.#.', '.#.', '.#.', '###'],
+      J: ['..##', '...#', '...#', '#..#', '#..#', '.##.'],
+      K: ['#..#', '#.#.', '##..', '#.#.', '#..#', '#..#'],
+      L: ['#...', '#...', '#...', '#...', '#...', '####'],
+      M: ['#...#', '##.##', '#.#.#', '#...#', '#...#', '#...#'],
+      N: ['#..#', '##.#', '####', '#.##', '#..#', '#..#'],
+      O: ['.##.', '#..#', '#..#', '#..#', '#..#', '.##.'],
+      P: ['###.', '#..#', '###.', '#...', '#...', '#...'],
+      Q: ['.##.', '#..#', '#..#', '#..#', '#.##', '.###'],
+      R: ['###.', '#..#', '###.', '#.#.', '#..#', '#..#'],
+      S: ['.###', '#...', '.##.', '...#', '...#', '###.'],
+      T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..'],
+      U: ['#..#', '#..#', '#..#', '#..#', '#..#', '.##.'],
+      V: ['#...#', '#...#', '#...#', '.#.#.', '.#.#.', '..#..'],
+      W: ['#...#', '#...#', '#...#', '#.#.#', '##.##', '#...#'],
+      X: ['#..#', '#..#', '.##.', '.##.', '#..#', '#..#'],
+      Y: ['#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+      Z: ['####', '...#', '..#.', '.#..', '#...', '####'],
+      a: ['....', '....', '.##.', '#..#', '#..#', '.###'],
+      b: ['#...', '#...', '###.', '#..#', '#..#', '###.'],
+      c: ['....', '....', '.###', '#...', '#...', '.###'],
+      d: ['...#', '...#', '.###', '#..#', '#..#', '.###'],
+      e: ['....', '....', '.##.', '####', '#...', '.###'],
+      f: ['..##', '.#..', '###.', '.#..', '.#..', '.#..'],
+      g: ['....', '....', '.###', '#..#', '.###', '..#.'],
+      h: ['#...', '#...', '###.', '#..#', '#..#', '#..#'],
+      i: ['.#', '..', '##', '.#', '.#', '.#'],
+      j: ['..#', '...', '..#', '..#', '#.#', '.#.'],
+      k: ['#...', '#...', '#.#.', '##..', '#.#.', '#..#'],
+      l: ['##', '.#', '.#', '.#', '.#', '.#'],
+      m: ['.....', '.....', '##.#.', '#.#.#', '#.#.#', '#...#'],
+      n: ['....', '....', '###.', '#..#', '#..#', '#..#'],
+      o: ['....', '....', '.##.', '#..#', '#..#', '.##.'],
+      p: ['....', '....', '###.', '#..#', '###.', '#...'],
+      q: ['....', '....', '.###', '#..#', '.###', '...#'],
+      r: ['...', '...', '#.#', '##.', '#..', '#..'],
+      s: ['....', '....', '.###', '##..', '..##', '###.'],
+      t: ['.#.', '###', '.#.', '.#.', '.#.', '..#'],
+      u: ['....', '....', '#..#', '#..#', '#..#', '.###'],
+      v: ['...', '...', '#.#', '#.#', '#.#', '.#.'],
+      w: ['.....', '.....', '#...#', '#.#.#', '#.#.#', '.#.#.'],
+      x: ['...', '...', '#.#', '.#.', '.#.', '#.#'],
+      y: ['....', '....', '#..#', '#..#', '.###', '..#.'],
+      z: ['....', '....', '####', '..#.', '.#..', '####'],
+    };
+
+    function glyphOf(ch) {
+      return GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS[' '];
+    }
+
     function pixelText(text, color) {
       const key = text + '|' + color;
       let c = textCache.get(key);
       if (c) return c;
       const pad = 2;
-      const off = document.createElement('canvas');
-      const mctx = off.getContext('2d');
-      const font = '8px "Departure Mono", "Courier New", monospace';
-      mctx.font = font;
-      const tw = Math.max(1, Math.ceil(mctx.measureText(text).width));
-      off.width = tw + pad * 2;
-      off.height = 12;
-      mctx.font = font;
-      mctx.textBaseline = 'top';
-      mctx.fillStyle = '#ffffff';
-      mctx.fillText(text, pad, 1);
-      const im = mctx.getImageData(0, 0, off.width, off.height);
-      const d = im.data;
-      const rgb = hexRgb(color);
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] >= 128) {
-          d[i] = rgb[0];
-          d[i + 1] = rgb[1];
-          d[i + 2] = rgb[2];
-          d[i + 3] = 255;
-        } else {
-          d[i + 3] = 0;
-        }
+      const glyphs = [];
+      let tw = 0;
+      for (let i = 0; i < text.length; i++) {
+        const g = glyphOf(text.charAt(i));
+        glyphs.push(g);
+        tw += g[0].length + (i < text.length - 1 ? 1 : 0);
       }
-      mctx.putImageData(im, 0, 0);
-      c = { canvas: off, w: tw, h: 12, pad };
+      const off = document.createElement('canvas');
+      off.width = Math.max(1, tw) + pad * 2;
+      off.height = 10;
+      const mctx = off.getContext('2d');
+      mctx.fillStyle = color;
+      let cx = pad;
+      for (let i = 0; i < glyphs.length; i++) {
+        const g = glyphs[i];
+        const gw = g[0].length;
+        for (let r = 0; r < g.length; r++) {
+          const row = g[r];
+          for (let col = 0; col < gw; col++) {
+            if (row.charAt(col) === '#') {
+              mctx.fillRect(cx + col, 2 + r, 1, 1);
+            }
+          }
+        }
+        cx += gw + 1;
+      }
+      c = { canvas: off, w: Math.max(1, tw), h: 10, pad };
       textCache.set(key, c);
       return c;
+    }
+
+    /* Micro-dígitos 3×5 para mostrar tiempo transcurrido/total al expandir */
+    const MINI = {
+      '0': ['###', '#.#', '#.#', '#.#', '###'],
+      '1': ['.#.', '##.', '.#.', '.#.', '###'],
+      '2': ['###', '..#', '###', '#..', '###'],
+      '3': ['###', '..#', '###', '..#', '###'],
+      '4': ['#.#', '#.#', '###', '..#', '..#'],
+      '5': ['###', '#..', '###', '..#', '###'],
+      '6': ['###', '#..', '###', '#.#', '###'],
+      '7': ['###', '..#', '..#', '.#.', '.#.'],
+      '8': ['###', '#.#', '###', '#.#', '###'],
+      '9': ['###', '#.#', '###', '..#', '###'],
+      ':': ['.', '#', '.', '#', '.'],
+      '/': ['..#', '..#', '.#.', '#..', '#..'],
+      ' ': ['.', '.', '.', '.', '.'],
+    };
+
+    function drawMiniText(c, text, x, y, color) {
+      c.fillStyle = color;
+      let cx = Math.round(x);
+      const cy = Math.round(y);
+      for (let i = 0; i < text.length; i++) {
+        const g = MINI[text.charAt(i)] || MINI[' '];
+        const gw = g[0].length;
+        for (let r = 0; r < g.length; r++) {
+          for (let col = 0; col < gw; col++) {
+            if (g[r].charAt(col) === '#') c.fillRect(cx + col, cy + r, 1, 1);
+          }
+        }
+        cx += gw + 1;
+      }
     }
 
     /* ---------- dibujo de píxeles ---------- */
@@ -945,6 +1059,30 @@
       c.fillStyle = pal.bark;
       c.fillRect(rect.x + 5, rect.y + rect.h - 3, rect.w - 10, 1);
 
+      /* brillo vivo recorriendo el borde superior cuando suena música */
+      if (playing && !reduced && !broken) {
+        const span = Math.max(8, rect.w - 14);
+        const gx = rect.x + 7 + Math.floor(((t * 22) % span + span) % span);
+        plot(c, gx, rect.y + 2, 3, 1, pal.accent);
+        plot(c, gx + 1, rect.y + 1, 1, 1, pal.cream);
+      }
+
+      /* micro-notas musicales pixel-art flotando suavemente al reproducir */
+      if (playing && !reduced && !broken && openT < 0.15) {
+        const nt = (t * 0.55) % 1;
+        const nx = Math.round(102 + Math.sin(t * 2.4) * 5);
+        const ny = Math.round(13 - nt * 9);
+        if (ny >= 2 && ny <= 14) {
+          c.save();
+          c.globalAlpha = Math.sin(nt * Math.PI) * 0.85;
+          c.fillStyle = pal.accent;
+          c.fillRect(nx, ny, 1, 3);
+          c.fillRect(nx + 1, ny, 1, 1);
+          c.fillRect(nx - 1, ny + 2, 2, 1);
+          c.restore();
+        }
+      }
+
       /* brizna de musgo en la esquina superior izquierda */
       const mx = rect.x + 5;
       const my = rect.y;
@@ -1037,8 +1175,7 @@
         drawPlayPause(c, pcx, pcy, playing, playCol);
         // vinilo con etiqueta cálida
         drawDisc(c, vcx, vcy, 7, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
-        // cuatro barritas de ecualizador (brotan del surco; quietas si falla el audio)
-        // en pausa mantienen un perfil bajo para leerse como ecualizador
+        // cuatro barritas de ecualizador con tope dorado flotante (peak-hold)
         const restH = [2, 4, 3, 5];
         for (let i = 0; i < 4; i++) {
           const liveH = Math.round(2 + bands[i] * 7);
@@ -1052,6 +1189,12 @@
           if (h > 2) {
             c.fillStyle = pal.moss;
             c.fillRect(bx, by + h - 1, 3, 1);
+          }
+          if (playing && !reduced && !broken) {
+            const pkH = Math.min(9, Math.max(h, Math.round(2 + peaks[i] * 7)));
+            const py = 32 - pkH;
+            c.fillStyle = pal.accent;
+            c.fillRect(bx, py, 3, 1);
           }
         }
         // lengüeta de corteza bajo el musgo
@@ -1068,24 +1211,44 @@
         /* ----- expandida: dos filas limpias, cero texto en reposo ----- */
         const expHot = (ctl) => playHover(ctl) || focusCtl === ctl || (dragging && dragCtl === ctl);
 
-        // fila superior: vinilo girando, rótulo y ecualizador
+        // fila superior: vinilo girando + brazo de aguja, rótulo nítido y ecualizador
         drawDisc(c, LAY.vinyl.cx, LAY.vinyl.cy, LAY.vinyl.r, pal.vinyl, pal.vinylLo, pal.vinylHi, spin, pal.label, pal.labelLo);
+        // Brazo minimalista del tocadiscos: pivota sobre el vinilo al reproducir
+        const pivX = LAY.vinyl.cx + 8;
+        const pivY = LAY.vinyl.cy - 6;
+        plot(c, pivX, pivY, 2, 2, pal.barkLit);
+        const tipX = Math.round(pivX - 1 - armAngle * 3);
+        const tipY = Math.round(pivY + 5 + armAngle * 2);
+        c.fillStyle = pal.dim;
+        c.fillRect(Math.round((pivX + tipX) / 2), Math.round((pivY + tipY) / 2), 1, 2);
+        plot(c, tipX, tipY, 1, 1, playing ? pal.accent : pal.cream);
 
+        // Rótulo de canción en dos tonos (título en crema vivo · artista en dorado suave)
         const title = track.label;
+        const splitAt = title.indexOf(' · ');
         const tx = pixelText(title, pal.cream);
         const tAvail = LAY.title.x1 - LAY.title.x0;
         const drawX = Math.round(LAY.title.x0 + Math.max(0, (tAvail - tx.w) / 2));
-        // sombra dura de 1 px: profundidad sin suavizar la tipografía 1-bit
-        const txShadow = pixelText(title, pal.panelLo);
+        const txShadow = pixelText(title, pal.shadow);
         c.drawImage(txShadow.canvas, drawX - txShadow.pad + 1, LAY.title.y + 1);
-        c.drawImage(tx.canvas, drawX - tx.pad, LAY.title.y);
-        // subrayado de musgo del título
+        if (splitAt > 0) {
+          const partA = title.slice(0, splitAt);
+          const partB = title.slice(splitAt);
+          const txA = pixelText(partA, pal.cream);
+          const txB = pixelText(partB, pal.accent);
+          c.drawImage(txA.canvas, drawX - txA.pad, LAY.title.y);
+          c.drawImage(txB.canvas, drawX + txA.w + 1 - txB.pad, LAY.title.y);
+        } else {
+          c.drawImage(tx.canvas, drawX - tx.pad, LAY.title.y);
+        }
+        // subrayado de musgo y acento dorado del título
         c.fillStyle = pal.moss;
         c.fillRect(drawX - 2, LAY.title.underlineY, tx.w + 4, 1);
-        c.fillStyle = pal.mossHi;
-        c.fillRect(drawX - 2, LAY.title.underlineY, 5, 1);
+        c.fillStyle = playing ? pal.accent : pal.mossHi;
+        const hiW = playing && !reduced ? Math.max(6, Math.round((tx.w + 4) * Math.max(0.18, prog))) : 6;
+        c.fillRect(drawX - 2, LAY.title.underlineY, hiW, 1);
 
-        // ecualizador de 4 barras al final de la fila superior
+        // ecualizador de 4 barras con tope dorado flotante al final de la fila superior
         const eqRest = [3, 6, 4, 8];
         for (let i = 0; i < 4; i++) {
           const bx = LAY.eq.x + i * 4;
@@ -1099,6 +1262,11 @@
           if (h > 2) {
             c.fillStyle = pal.moss;
             c.fillRect(bx, LAY.eq.y - 1, 3, 1);
+          }
+          if (playing && !reduced && !broken) {
+            const pkH = Math.min(LAY.eq.maxH, Math.max(h, Math.round(2 + peaks[i] * (LAY.eq.maxH - 2))));
+            c.fillStyle = pal.accent;
+            c.fillRect(bx, LAY.eq.y - pkH, 3, 1);
           }
         }
 
@@ -1132,9 +1300,14 @@
             }
           }
         }
-        // muescas de 25 / 50 / 75 %
+        // muescas de 25 / 50 / 75 % y tiempo en micro-dígitos cuando hay duración
         c.fillStyle = pal.barkHi;
         for (let k = 1; k < 4; k++) c.fillRect(Math.round(sx0 + ((sx1 - sx0) * k) / 4), sy + 4, 1, 1);
+        if (duration > 0 && !broken) {
+          drawMiniText(c, fmtTime(curTime), sx0, sy + 5, pal.dim);
+          const tot = fmtTime(duration);
+          drawMiniText(c, tot, sx1 - tot.length * 4 + 1, sy + 5, pal.accentDim);
+        }
         // tirador: píldora de 5×7 con sombra dura y muesca de agarre
         const kx = clamp(progX, sx0 + 2, sx1 - 2);
         const knobC = broken ? pal.dim : seekHot ? pal.cream : pal.accent;
@@ -1283,6 +1456,21 @@
       void b0; void b1; void b2; void b3;
       level += (lv - level) * Math.min(1, dt * 12);
       react += (lv - react) * Math.min(1, dt * 6);
+
+      /* topes flotantes del ecualizador (peak-hold) y brazo del tocadiscos */
+      for (let i = 0; i < 4; i++) {
+        if (bands[i] >= peaks[i]) {
+          peaks[i] = bands[i];
+          peakHold[i] = 0.24;
+        } else if (peakHold[i] > 0) {
+          peakHold[i] = Math.max(0, peakHold[i] - dt);
+        } else {
+          peaks[i] = Math.max(bands[i], peaks[i] - dt * 1.45);
+        }
+      }
+      const armGoal = playing && !broken ? 1 : 0;
+      if (reduced) armAngle = armGoal;
+      else armAngle += (armGoal - armAngle) * Math.min(1, dt * 8);
 
       /* giro del vinilo (quieto con reduced-motion) */
       if (playing && !reduced) spin += dt * 2.3;

@@ -27,6 +27,8 @@
   let layers = null;
   let started = false;
   let failed = false;
+  let muted = false;
+  let paused = false;
   let birdT = 3.2;
   let cricketT = 0.8;
   let lastVol = 0.55;
@@ -165,15 +167,65 @@
     }
   }
 
+  function setMuted(v) {
+    muted = !!v;
+    if (ctx && master && started && !failed) {
+      try {
+        master.gain.setTargetAtTime(muted ? 0 : 0.5 * lastVol, ctx.currentTime, 0.15);
+      } catch (e) {
+        /* sin efecto */
+      }
+    }
+  }
+
+  function isMuted() {
+    return muted;
+  }
+
+  function pause() {
+    paused = true;
+    if (!ctx || !started || failed) return;
+    try {
+      if (ctx.state === 'running' && typeof ctx.suspend === 'function') ctx.suspend();
+    } catch (e) {
+      /* sin efecto */
+    }
+  }
+
+  function resume() {
+    paused = false;
+    if (!ctx || !started || failed) return;
+    try {
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume();
+    } catch (e) {
+      /* sin efecto */
+    }
+  }
+
+  function stop() {
+    started = false;
+    paused = false;
+    layers = null;
+    master = null;
+    if (ctx) {
+      try {
+        if (typeof ctx.close === 'function') ctx.close();
+      } catch (e) {
+        /* sin efecto */
+      }
+      ctx = null;
+    }
+  }
+
   /* ---------- seguimiento del estado del bosque ---------- */
   function update(dt, snap) {
-    if (!ctx || !started || !layers || failed) return;
+    if (!ctx || !started || !layers || failed || paused) return;
     try {
       // el volumen de la isla gobierna todo el paisaje sonoro
       const isla = R.isla && R.isla.current;
       const vol = isla && isla.status ? isla.status().volume : lastVol;
       lastVol = clamp01(typeof vol === 'number' ? vol : lastVol);
-      master.gain.setTargetAtTime(0.5 * lastVol, ctx.currentTime, 0.5);
+      master.gain.setTargetAtTime(muted ? 0 : 0.5 * lastVol, ctx.currentTime, 0.5);
 
       const wind = clamp01((snap.wind - 0.6) / 1.6);
       layers.windGain.gain.setTargetAtTime(0.025 + 0.11 * wind, ctx.currentTime, 1.1);
@@ -209,6 +261,11 @@
     init,
     start,
     update,
+    setMuted,
+    isMuted,
+    pause,
+    resume,
+    stop,
     get active() {
       return started && !failed;
     },

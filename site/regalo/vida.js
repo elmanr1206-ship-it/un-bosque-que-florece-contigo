@@ -6,7 +6,6 @@
 (function () {
   'use strict';
   const R = (window.REGALO = window.REGALO || {});
-  const S = window.SOLAZ;
   const W = 384;
   const H = 216;
   const TAU = Math.PI * 2;
@@ -200,6 +199,7 @@
     lastRustle: -9,
     lastRipple: -9,
     moveT: -9,
+    stillT: 0,
   };
   let waveTimer = 170;
   let pollenT = 0.25;
@@ -228,6 +228,8 @@
     tx: 100,
     ty: 120,
     target: -1,
+    plantedIdx: -1,
+    onCursor: false,
     mode: 'fly',
     t: 0,
     restDur: 3,
@@ -241,7 +243,7 @@
     return (BAY[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
   }
 
-  /* T-15: persistencia de las flores plantadas (localStorage opcional) */
+  /* T-15 + jardín evolutivo: persistencia determinista de flores (sin Date.now) */
   function loadPlanted() {
     planted.length = 0;
     try {
@@ -252,12 +254,15 @@
       if (!Array.isArray(arr)) return;
       for (const it of arr.slice(0, PLANT_MAX)) {
         if (Array.isArray(it) && isFinite(it[0]) && isFinite(it[1])) {
+          const prevMat = isFinite(it[3]) ? clamp01(it[3]) : 1;
+          // Cada nueva visita hace avanzar un paso la floración guardada
           planted.push({
             x: it[0],
             y: it[1],
-            col: it[2] | 0,
+            col: (it[2] | 0) % 5,
             ph: (it[0] * 0.7 + it[1] * 1.3) % TAU,
             grow: 1,
+            maturity: Math.min(1, prevMat + 0.5),
           });
         }
       }
@@ -268,7 +273,12 @@
   function savePlanted() {
     try {
       if (typeof localStorage === 'undefined') return;
-      const arr = planted.map((p) => [Math.round(p.x), Math.round(p.y), p.col]);
+      const arr = planted.map((p) => [
+        Math.round(p.x),
+        Math.round(p.y),
+        p.col,
+        Math.round(clamp01(p.maturity == null ? 1 : p.maturity) * 100) / 100,
+      ]);
       localStorage.setItem(PLANT_KEY, JSON.stringify(arr));
     } catch (e) {
       /* sin persistencia */
@@ -306,6 +316,9 @@
     snail.homeY = snail.y;
     snail.hide = 0;
     snail.target = 0;
+    ptr.stillT = 0;
+    morpho.onCursor = false;
+    morpho.plantedIdx = -1;
     geo = {
       SCX: built.SCX,
       SHW: built.SHW,
@@ -330,7 +343,7 @@
         const d = Math.sqrt(dx * dx + dy * dy);
         if (d > 4.1) continue;
         const dens = d < 1.5 ? 0.9 : d < 2.6 ? 0.42 : 0.14;
-        const b = S.bayer(x, y) + 0.5 / 16;
+        const b = bay(x, y) + 0.5 / 16;
         if (b > dens) continue;
         const o = (y * 11 + x) * 4;
         hd.data[o] = d < 1.5 ? 238 : d < 2.6 ? 206 : 162;
@@ -569,6 +582,9 @@
 
   /* ---------- puntero ---------- */
   function pointerMove(x, y) {
+    if (Math.hypot(x - ptr.x, y - ptr.y) > 0.4) {
+      ptr.stillT = 0;
+    }
     ptr.px = ptr.x;
     ptr.py = ptr.y;
     ptr.x = x;
@@ -578,6 +594,7 @@
   }
   function pointerLeave() {
     ptr.inside = false;
+    ptr.stillT = 0;
     ptr.x = -99;
     ptr.y = -99;
   }
@@ -669,9 +686,16 @@
         flyState.cooldown = Math.max(flyState.cooldown, 10);
       }
     }
-    // T-15: plantar una flor en el prado (persiste entre visitas)
+    // T-15 + jardín evolutivo: plantar una flor (brote → capullo → flor plena)
     if (canPlant(x, y)) {
-      planted.push({ x, y, col: (rnd() * 3) | 0, ph: rnd() * TAU, grow: 0 });
+      planted.push({
+        x,
+        y,
+        col: (rnd() * 5) | 0,
+        ph: rnd() * TAU,
+        grow: 0,
+        maturity: 0,
+      });
       ring(x, y, 7, 1.0, true);
       for (let i = 0; i < 4; i++) {
         spore(x + (rnd() * 8 - 4), y - 2 - rnd() * 3, (rnd() - 0.5) * 6, -4 - rnd() * 6, 1.4, 2);
@@ -716,6 +740,32 @@
         }
       }
     }
+    morpho.plantedIdx = -1;
+    morpho.onCursor = false;
+    // Si hay flores plantadas ya maduras y no está huyendo, puede visitar una
+    if (!fleeing && planted.length > 0) {
+      let bestP = -1;
+      for (let i = 0; i < planted.length; i++) {
+        const pf = planted[i];
+        if (pf.grow >= 0.9 && (pf.maturity == null || pf.maturity >= 0.75)) {
+          if (Math.hypot(pf.x - morpho.x, pf.y - morpho.y) > 16) {
+            bestP = i;
+            break;
+          }
+        }
+      }
+      if (bestP >= 0 && rnd() < 0.35) {
+        const pf = planted[bestP];
+        morpho.target = -1;
+        morpho.plantedIdx = bestP;
+        morpho.tx = pf.x;
+        morpho.ty = pf.y - 8;
+        morpho.mode = 'fly';
+        morpho.t = 0;
+        if (morpho.flee <= 0) morpho.flee = 0.85;
+        return;
+      }
+    }
     morpho.target = best;
     if (best >= 0) {
       const fl = flowers[best];
@@ -737,6 +787,11 @@
     }
     stillFrame = dt <= 0;
     ptr.t = t;
+    if (dt > 0 && ptr.inside && ptr.y >= 72 && ptr.y <= 204) {
+      ptr.stillT += dt;
+    } else if (!ptr.inside) {
+      ptr.stillT = 0;
+    }
     const night = snap.night;
     lastNight = night;
     const rainAmt = snap.rain;
@@ -851,12 +906,20 @@
       fl.target = near ? 1 : clamp01(bloom);
       if (dt > 0) fl.open += (fl.target - fl.open) * Math.min(1, dt * 3.5);
       const swayBase = Math.sin(t * 0.9 + fl.ph) * (0.6 + (wind - 1) * 1.2);
-      fl.sway = stillFrame ? swayBase : swayBase + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind;
+      const swayMusic = !stillFrame && react > 0.02 ? Math.sin(t * 5.2 + fl.ph) * 0.24 * react : 0;
+      fl.sway = stillFrame ? swayBase : swayBase + Math.sin(t * 1.7 + fl.ph * 2.1) * 0.18 * wind + swayMusic;
     }
-    // T-15: las flores plantadas crecen al brotar (~1.1 s)
+    // T-15 + jardín evolutivo: brotan (~1.1 s) y maduran hacia flor plena (~28 s)
+    let maturedNow = false;
     for (const pf of planted) {
       if (pf.grow < 1 && dt > 0) pf.grow = Math.min(1, pf.grow + dt / 1.1);
+      if (pf.grow >= 1 && dt > 0 && (pf.maturity == null || pf.maturity < 1)) {
+        const before = pf.maturity || 0;
+        pf.maturity = Math.min(1, before + dt / 28);
+        if (before < 1 && pf.maturity >= 1) maturedNow = true;
+      }
     }
+    if (maturedNow) savePlanted();
 
     // rana
     if (frog.wait > 0) frog.wait -= dt;
@@ -887,45 +950,82 @@
       snail.x += (restX - snail.x) * Math.min(1, dt * 2.2);
     }
 
-    // mariposa morpho azul: visita flores abiertas de día
+    // mariposa morpho azul: visita flores abiertas y confía en el cursor quieto
     const canM = night < 0.3 && W8.remanso + W8.brisa > 0.35;
     morpho.vis += ((canM ? 1 : 0) - morpho.vis) * Math.min(1, dt * 1.6);
     if (canM) {
       morpho.t += dt;
       if (morpho.flee > 0) morpho.flee -= dt;
       if (morpho.cool > 0) morpho.cool -= dt;
+      const calmCursor = ptr.inside && ptr.stillT >= 3.0;
       const pd2 = ptr.inside ? Math.hypot(ptr.x - morpho.x, ptr.y - morpho.y) : 999;
-      if (pd2 < 24 && morpho.flee <= 0 && morpho.cool <= 0) {
-        pickMorpho(true);
-      }
-      if (morpho.mode === 'rest') {
-        if (morpho.t > morpho.restDur) {
-          pickMorpho();
-        } else if (morpho.target >= 0) {
-          const fl = flowers[morpho.target];
-          morpho.tx = fl.x + fl.sway * 2.5;
-          morpho.ty = fl.y - 8 * fl.sc - 3;
-          morpho.x += (morpho.tx - morpho.x) * Math.min(1, dt * 7);
-          morpho.y += (morpho.ty - morpho.y) * Math.min(1, dt * 7);
-        }
-      } else {
+
+      if (calmCursor) {
+        // Confianza por paciencia: vuela despacio y se posa sobre la mota de luz
+        morpho.flee = 0;
+        morpho.target = -1;
+        morpho.plantedIdx = -1;
+        morpho.tx = ptr.x;
+        morpho.ty = ptr.y - 3;
         const dx = morpho.tx - morpho.x;
         const dy = morpho.ty - morpho.y;
-        const d = Math.hypot(dx, dy) || 1;
-        const sp = morpho.flee > 0 ? 66 : 30;
-        morpho.x += (dx / d) * sp * dt;
-        morpho.y += ((dy / d) * sp + Math.sin(t * 8 + morpho.ph) * 10) * dt;
-        if (d < 3.2 || (morpho.flee > 0 && d < 14)) {
-          morpho.flee = 0;
-          morpho.cool = Math.max(morpho.cool, 0.8);
-          if (morpho.target >= 0 && d >= 5) {
-            const fl = flowers[morpho.target];
-            morpho.x = fl.x;
-            morpho.y = fl.y - 8 * fl.sc - 3;
-          }
+        const d = Math.hypot(dx, dy);
+        if (d < 2.8) {
+          morpho.x = morpho.tx;
+          morpho.y = morpho.ty;
           morpho.mode = 'rest';
+          morpho.onCursor = true;
           morpho.t = 0;
-          morpho.restDur = 1.6 + rnd() * 3.2;
+        } else {
+          morpho.mode = 'fly';
+          morpho.onCursor = false;
+          const sp = 24;
+          morpho.x += (dx / d) * sp * dt;
+          morpho.y += ((dy / d) * sp + Math.sin(t * 7 + morpho.ph) * 6) * dt;
+        }
+      } else {
+        if (morpho.onCursor) {
+          morpho.onCursor = false;
+          pickMorpho(false);
+        }
+        if (pd2 < 24 && morpho.flee <= 0 && morpho.cool <= 0) {
+          pickMorpho(true);
+        }
+        if (morpho.mode === 'rest') {
+          if (morpho.t > morpho.restDur) {
+            pickMorpho();
+          } else if (morpho.plantedIdx >= 0 && planted[morpho.plantedIdx]) {
+            const pf = planted[morpho.plantedIdx];
+            morpho.tx = pf.x;
+            morpho.ty = pf.y - 8;
+            morpho.x += (morpho.tx - morpho.x) * Math.min(1, dt * 7);
+            morpho.y += (morpho.ty - morpho.y) * Math.min(1, dt * 7);
+          } else if (morpho.target >= 0) {
+            const fl = flowers[morpho.target];
+            morpho.tx = fl.x + fl.sway * 2.5;
+            morpho.ty = fl.y - 8 * fl.sc - 3;
+            morpho.x += (morpho.tx - morpho.x) * Math.min(1, dt * 7);
+            morpho.y += (morpho.ty - morpho.y) * Math.min(1, dt * 7);
+          }
+        } else {
+          const dx = morpho.tx - morpho.x;
+          const dy = morpho.ty - morpho.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const sp = morpho.flee > 0 ? 66 : 30;
+          morpho.x += (dx / d) * sp * dt;
+          morpho.y += ((dy / d) * sp + Math.sin(t * 8 + morpho.ph) * 10) * dt;
+          if (d < 3.2 || (morpho.flee > 0 && d < 14)) {
+            morpho.flee = 0;
+            morpho.cool = Math.max(morpho.cool, 0.8);
+            if (morpho.target >= 0 && d >= 5) {
+              const fl = flowers[morpho.target];
+              morpho.x = fl.x;
+              morpho.y = fl.y - 8 * fl.sc - 3;
+            }
+            morpho.mode = 'rest';
+            morpho.t = 0;
+            morpho.restDur = 1.6 + rnd() * 3.2;
+          }
         }
       }
     }
@@ -1328,22 +1428,45 @@
     ctx.globalAlpha = 1;
   }
 
-  /* T-15: flor plantada con clic; brota con un tallo que crece y luego la flor */
+  /* T-15 + jardín evolutivo: brote → capullo → flor plena con 5 colores */
+  const PLANT_COLS = [
+    ['#e03424', '#ff5c40'], // carmín
+    ['#f08030', '#ffa454'], // ámbar
+    ['#f2e6c2', '#fdf6e0'], // marfil
+    ['#a87ee6', '#d2b4ff'], // lavanda
+    ['#6cb8e8', '#a8dcff'], // celeste
+  ];
   function drawPlanted(ctx, pf, t, snap, state, night) {
     const g = clamp01(pf.grow);
     if (g <= 0.02) return;
-    const sway = stillFrame ? 0 : Math.sin(t * 1.25 + pf.ph) * 0.5;
+    const mat = pf.maturity == null ? 1 : clamp01(pf.maturity);
+    const sway = stillFrame ? 0 : Math.sin(t * 1.25 + pf.ph) * (0.45 + 0.2 * mat);
     const x = Math.round(pf.x + sway);
     const y = Math.round(pf.y);
-    const h = Math.max(1, Math.round(2 + 3 * Math.min(1, g * 1.6)));
+    const h = Math.max(1, Math.round(2 + (2 + Math.round(mat * 2)) * Math.min(1, g * 1.6)));
     ctx.fillStyle = tone('#3a6e46', state, snap);
     ctx.fillRect(x, y - h, 1, h);
+    if (mat >= 0.8 && h >= 4) {
+      ctx.fillStyle = tone('#4e8b56', state, snap);
+      ctx.fillRect(x + (pf.col % 2 === 0 ? 1 : -1), y - 2, 1, 1);
+    }
     if (g < 0.45) return; // aún brotando: solo tallo
     const dim = 1 - night * 0.5;
     ctx.globalAlpha = dim;
-    const col = pf.col === 0 ? '#e03424' : pf.col === 1 ? '#f08030' : '#f2e6c2';
-    const hi = pf.col === 0 ? '#ff5c40' : pf.col === 1 ? '#ffa050' : '#fdf6e0';
+    const palC = PLANT_COLS[Math.abs(pf.col | 0) % PLANT_COLS.length];
+    const col = palC[0];
+    const hi = palC[1];
     const fy = y - h - 1;
+    if (mat < 0.35) {
+      // Etapa 1: capullo cerrado (2 px)
+      ctx.fillStyle = tone(col, state, snap);
+      ctx.fillRect(x, fy, 1, 1);
+      ctx.fillStyle = tone(hi, state, snap);
+      ctx.fillRect(x, fy - 1, 1, 1);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    // Etapas 2 y 3: flor abierta (en plena madurez suma brillo extra)
     ctx.fillStyle = tone(col, state, snap);
     ctx.fillRect(x - 1, fy, 1, 1);
     ctx.fillRect(x + 1, fy, 1, 1);
@@ -1351,6 +1474,9 @@
     ctx.fillRect(x, fy + 1, 1, 1);
     ctx.fillStyle = tone(hi, state, snap);
     ctx.fillRect(x - 1, fy - 1, 1, 1);
+    if (mat >= 0.8) {
+      ctx.fillRect(x + 1, fy - 1, 1, 1);
+    }
     ctx.fillStyle = tone('#ffd24a', state, snap);
     ctx.fillRect(x, fy, 1, 1);
     ctx.globalAlpha = 1;
@@ -2151,9 +2277,9 @@ const fan = 0.5 + 0.5 * Math.sin(t * 4.4 + morpho.ph);
       sporesOn: spores.filter((p) => p.on).length,
       fallersOn: fallers.filter((f) => f.on).length,
       ptr: { x: ptr.x, y: ptr.y, inside: ptr.inside, down: ptr.down },
-      // T-15: estrella a pedido y flores plantadas (para QA)
+      // T-15 + jardín evolutivo: estrella a pedido y flores plantadas
       shoot: { active: shoot.active, x0: shoot.x0, y0: shoot.y0, x1: shoot.x1, y1: shoot.y1 },
-      planted: planted.map((p) => ({ x: p.x, y: p.y, col: p.col, grow: p.grow })),
+      planted: planted.map((p) => ({ x: p.x, y: p.y, col: p.col, grow: p.grow, maturity: p.maturity == null ? 1 : p.maturity })),
     }),
   };
 })();
