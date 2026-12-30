@@ -80,21 +80,19 @@ describe('Gatito pixel-art, radio generativa y mensajes en vivo', () => {
     expect(r.level()).toBe(0);
   });
 
-  it('mensajes.js: notifica presencia vía GET /publish no-referrer una sola vez y omite red en still=1', async () => {
-    const calls = [];
-    const sess = new Map();
+  it('mensajes.js: escucha el tema ntfy configurado y omite red en still=1', async () => {
+    const sseUrls = [];
     const makeSandbox = () => {
       const sb = {
         console, Math, Date, JSON, URLSearchParams, encodeURIComponent,
         location: { search: '' },
-        sessionStorage: {
-          getItem: (k) => (sess.has(k) ? sess.get(k) : null),
-          setItem: (k, v) => sess.set(k, String(v)),
-        },
+        sessionStorage: { getItem: () => null, setItem: () => {} },
         localStorage: { getItem: () => null, setItem: () => {} },
-        fetch: async (url, opts) => {
-          calls.push({ url: String(url), mode: opts && opts.mode, ref: opts && opts.referrerPolicy });
-          return { ok: true };
+        EventSource: class FakeES {
+          constructor(url) {
+            sseUrls.push(String(url));
+          }
+          close() {}
         },
       };
       sb.window = sb;
@@ -104,17 +102,11 @@ describe('Gatito pixel-art, radio generativa y mensajes en vivo', () => {
 
     const sbStill = makeSandbox();
     sbStill.REGALO.mensajes.init({ still: true });
-    expect(calls.length).toBe(0);
+    expect(sseUrls.length).toBe(0);
 
     const sbLive = makeSandbox();
     sbLive.REGALO.mensajes.init({ still: false });
-    expect(calls.length).toBe(1);
-    expect(calls[0].url).toContain('mar-bosque-84f2a9/publish?');
-    expect(calls[0].ref).toBe('no-referrer');
-
-    const ok = await sbLive.REGALO.mensajes.sendMessage('Te quiero bebe');
-    expect(ok).toBe(true);
-    expect(calls[1].url).toContain('mar-bosque-84f2a9/publish?');
-    expect(calls[1].url).toContain('Te+quiero+bebe');
+    expect(sseUrls.length).toBe(1);
+    expect(sseUrls[0]).toContain('mar-bosque-presencia-84f2a9/sse');
   });
 });

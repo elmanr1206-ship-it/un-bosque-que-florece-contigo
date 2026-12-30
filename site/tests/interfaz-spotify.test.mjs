@@ -184,7 +184,7 @@ describe('Spotify · integración OAuth PKCE y Web API', () => {
   it('controles play/pause/next/previous/seek y disconnect funcionan correctamente', async () => {
     const env = makeEnv({
       clientId: 'test-client-123',
-      storedToken: { access_token: 'tok-live', refresh_token: 'ref-1', expires_at: Date.now() + 3600_000 },
+      storedToken: { access_token: 'tok-live', refresh_token: 'ref-1', expires_at: Date.now() + 3600_000, scopeVersion: 2 },
     });
     await env.sp.init();
     await env.sp.play();

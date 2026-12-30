@@ -485,8 +485,10 @@
   function drawSprite(c, grid, ox, oy, pSize, flip, pal) {
     const h = grid.length;
     const w = grid[0].length;
+    const cell = Math.max(1, Math.ceil(pSize));
     for (let r = 0; r < h; r++) {
       const row = grid[r];
+      const py = Math.round(oy + r * pSize);
       for (let col = 0; col < w; col++) {
         const ch = row.charAt(col);
         if (ch === '.') continue;
@@ -494,7 +496,7 @@
         if (!color) continue;
         const dx = flip ? (w - 1 - col) : col;
         c.fillStyle = color;
-        c.fillRect(ox + dx * pSize, oy + r * pSize, pSize, pSize);
+        c.fillRect(Math.round(ox + dx * pSize), py, cell, cell);
       }
     }
   }
@@ -526,8 +528,9 @@
     const scaleX = sx || 1;
     const scaleY = sy || 1;
     const night = snap ? snap.night || 0 : 0;
-    // Gatito ~45% más grande, siempre en píxeles enteros nítidos
-    const pSize = Math.max(1, Math.round(scaleX * 0.72));
+    // Tamaño mediano constante (~11.6 px lógicos) sin importar si cambia scaleX (modo ligero 1× vs 2×)
+    const pSize = 0.58 * scaleX;
+    const cell = Math.max(1, Math.ceil(pSize));
 
     const cx = Math.round(cat.x * scaleX);
     const cy = Math.round(cat.y * scaleY);
@@ -554,7 +557,7 @@
 
     // Sombra suave en el pasto
     c.fillStyle = night > 0.55 ? 'rgba(4,8,16,0.45)' : 'rgba(18,26,16,0.32)';
-    c.fillRect(cx - 9 * pSize, cy - pSize, 18 * pSize, 3 * pSize);
+    c.fillRect(Math.round(cx - 8 * pSize), Math.round(cy - pSize), Math.round(16 * pSize), Math.max(2, Math.round(3 * pSize)));
 
     if (cat.state === 'sleep') {
       const breath = Math.sin(t * 2.2) > 0.35 ? -pSize : 0;
@@ -563,22 +566,22 @@
       drawSprite(c, SPR_STRETCH, cx - 10 * pSize, cy - 13 * pSize, pSize, flip, pal);
     } else {
       const hop = cat.state === 'alert' || cat.state === 'meow'
-        ? Math.round(Math.abs(Math.sin(t * 11)) * 3 * pSize)
+        ? Math.abs(Math.sin(t * 11)) * 3 * pSize
         : 0;
-      const walkBob = cat.state === 'walk' ? Math.round(Math.abs(Math.sin(cat.walkPhase)) * pSize) : 0;
+      const walkBob = cat.state === 'walk' ? Math.abs(Math.sin(cat.walkPhase)) * pSize : 0;
       const ox = cx - 10 * pSize;
       const oy = cy - 19 * pSize - hop - walkBob - grooveBob;
 
       // Colita animada
       const wagSpeed = cat.state === 'happy' || musicOn ? 7.5 : 3.2;
-      const wag = Math.round(Math.sin(t * wagSpeed) * pSize);
+      const wag = Math.sin(t * wagSpeed) * pSize;
       const tx = flip ? cx + 7 * pSize : cx - 10 * pSize;
       const ty = cy - 7 * pSize - hop;
       c.fillStyle = pal.O;
-      c.fillRect(tx - pSize, ty - 4 * pSize, 4 * pSize, 6 * pSize);
+      c.fillRect(Math.round(tx - pSize), Math.round(ty - 4 * pSize), Math.round(4 * pSize), Math.round(6 * pSize));
       c.fillStyle = pal.P;
-      c.fillRect(tx, ty - 3 * pSize, 2 * pSize, 4 * pSize);
-      c.fillRect(tx + (flip ? pSize : -pSize) + wag, ty - 5 * pSize, 2 * pSize, 3 * pSize);
+      c.fillRect(Math.round(tx), Math.round(ty - 3 * pSize), Math.round(2 * pSize), Math.round(4 * pSize));
+      c.fillRect(Math.round(tx + (flip ? pSize : -pSize) + wag), Math.round(ty - 5 * pSize), Math.round(2 * pSize), Math.round(3 * pSize));
 
       let spr = SPR_SIT;
       if (cat.state === 'happy') spr = SPR_HAPPY;
@@ -589,7 +592,8 @@
     }
 
     // Partículas (corazones, zZz, notas ♪)
-    const pPart = Math.max(1, Math.round(scaleX * 0.5));
+    const pPart = Math.max(1, Math.round(0.45 * scaleX));
+    void cell;
     for (let i = 0; i < PARTS.length; i++) {
       const p = PARTS[i];
       if (!p.on) continue;

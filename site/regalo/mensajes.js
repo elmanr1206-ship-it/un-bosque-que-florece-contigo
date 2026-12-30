@@ -12,8 +12,12 @@
 
   const DEFAULT_CONFIG = {
     server: 'https://ntfy.sh',
-    /* Un solo tema para todo en la app ntfy de tu celular: */
-    topic: 'mar-bosque-84f2a9',
+    /* Tema en la app ntfy de tu celular: todo lo que publiques aquí aparece
+       en vivo como globo blanco con letras negras a la izquierda del bosque. */
+    topic: 'mar-bosque-presencia-84f2a9',
+    /* Opcional: URL de un Cloudflare Worker si quieres aviso automático al cel
+       cuando Mariana entra (ntfy.sh bloquea publicaciones cross-site directas). */
+    webhookUrl: '',
   };
 
   const PRESENCE_SENT_KEY = 'regalo.presencia.enviada.v2';
@@ -34,6 +38,7 @@
       topic,
       presenceTopic: topic,
       messageTopic: topic,
+      webhookUrl: String((ext && ext.webhookUrl) || DEFAULT_CONFIG.webhookUrl || '').trim(),
     };
   }
 
@@ -56,32 +61,15 @@
     return hh + ':' + mm;
   }
 
-  /* Publica a ntfy.sh vía GET /publish con referrerPolicy='no-referrer'
-     (no envía cabeceras Origin ni Referer, evitando el bloqueo 40399 de ntfy). */
   function publishToPhone(title, message, tags) {
     const cfg = readConfig();
-    if (!cfg.topic) return false;
-    const params = new URLSearchParams();
-    params.set('message', String(message || '').slice(0, 220));
-    if (title) params.set('title', String(title));
-    if (tags) params.set('tags', String(tags));
-    const url = cfg.server + '/' + encodeURIComponent(cfg.topic) + '/publish?' + params.toString();
-
-    if (typeof Image !== 'undefined') {
-      try {
-        const img = new Image();
-        img.referrerPolicy = 'no-referrer';
-        img.src = url;
-        return true;
-      } catch (e) {
-        /* fallback a fetch */
-      }
-    }
-    if (typeof fetch === 'function') {
-      fetch(url, { mode: 'no-cors', referrerPolicy: 'no-referrer' }).catch(() => {});
-      return true;
-    }
-    return false;
+    if (!cfg.webhookUrl || typeof fetch !== 'function') return false;
+    fetch(cfg.webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, message, tags, topic: cfg.topic }),
+    }).catch(() => {});
+    return true;
   }
 
   function playSoftBell() {

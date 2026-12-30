@@ -926,6 +926,10 @@
       });
     }
 
+    if (state.connected && token && (!token.scopeVersion || token.scopeVersion < SCOPE_VERSION)) {
+      // Token anterior sin permisos de biblioteca/recientes: limpiar para reconexión limpia
+      disconnect();
+    }
     if (state.connected) {
       startPolling();
       ensureSdk();
